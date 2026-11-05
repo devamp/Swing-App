@@ -15,7 +15,7 @@ import AppAlertHost from './components/AppAlertHost';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { ToastProvider } from './components/ToastProvider';
 
-// Keep native controls (including Apple Maps) light in existing development builds too.
+// Keep native controls light, including in existing development clients.
 Appearance.setColorScheme('light');
 
 Asset.loadAsync([

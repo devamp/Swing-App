@@ -35,7 +35,12 @@ export type SkillLevel =
 export type Sport = 'tennis' | 'pickleball';
 
 export type CourtLocation = {
+  id?: string;
   name: string;
+  // Optional catalog fields. Missing values must not be inferred from nearby games.
+  sport?: Sport;
+  sports?: Sport[];
+  amenities?: string[];
   address?: string;
   distanceMiles?: number;
   courtType?: CourtType;

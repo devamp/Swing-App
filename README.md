@@ -8,7 +8,7 @@ It includes the following:
 - Web support with [React Native for Web](https://necolas.github.io/react-native-web/)
 - TypeScript support and configured for React Navigation
 - Automatic [deep link](https://reactnavigation.org/docs/deep-linking) and [URL handling configuration](https://reactnavigation.org/docs/configuring-links)
-- Theme support [based on system appearance](https://reactnavigation.org/docs/themes/#using-the-operating-system-preferences)
+- Light mode throughout the app, regardless of system appearance
 - Expo [Development Build](https://docs.expo.dev/develop/development-builds/introduction/) with [Continuous Native Generation](https://docs.expo.dev/workflow/continuous-native-generation/)
 
 ## Getting Started
@@ -127,3 +127,11 @@ After upgrading the Expo SDK, regenerate local projects with `npx expo prebuild`
 ---
 
 Demo assets are from [lucide.dev](https://lucide.dev/)
+
+## PlayMap
+
+The PlayMap tab discovers nearby courts and upcoming games using the existing
+Firestore services. Map and list share sport, distance, skill and time filters;
+previews link to Court Details and the existing match/join flow. See
+[PlayMap integration and platform notes](docs/playmap.md) for catalog fields,
+manual location search, accessibility behavior and verification commands.

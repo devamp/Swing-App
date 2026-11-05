@@ -21,7 +21,7 @@ const config: ExpoConfig = {
       UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'],
       'UISupportedInterfaceOrientations~ipad': ['UIInterfaceOrientationPortrait'],
       NSLocationWhenInUseUsageDescription:
-        'We use your location to show nearby players and courts.',
+        'Swing uses your location to find nearby courts and games. Your location is not shared with players.',
     },
   },
 
@@ -39,6 +39,12 @@ const config: ExpoConfig = {
   },
 
   plugins: [
+    [
+      'react-native-maps',
+      {
+        androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY,
+      },
+    ],
     'expo-asset',
     '@react-native-vector-icons/material-design-icons',
     '@react-native-community/datetimepicker',

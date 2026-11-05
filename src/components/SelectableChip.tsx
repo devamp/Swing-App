@@ -8,17 +8,30 @@ export type SelectableChipProps = {
   icon?: ComponentProps<typeof Button>['icon'];
   selected: boolean;
   onPress: () => void;
+  colors?: { accent: string; surface: string; text: string; border: string; action: string };
 };
 
-export default function SelectableChip({ label, icon, selected, onPress }: SelectableChipProps) {
+export default function SelectableChip({
+  label,
+  icon,
+  selected,
+  onPress,
+  colors,
+}: SelectableChipProps) {
   return (
     <Button
       mode={selected ? 'contained' : 'outlined'}
       icon={icon}
       onPress={onPress}
-      buttonColor={selected ? Theme.PRIMARY : Theme.SURFACE}
-      textColor={selected ? Theme.SURFACE : Theme.TEXT}
-      style={[styles.chip, selected && styles.selectedChip]}
+      buttonColor={
+        selected ? (colors?.action ?? Theme.PRIMARY) : (colors?.surface ?? Theme.SURFACE)
+      }
+      textColor={selected ? Theme.SURFACE : (colors?.text ?? Theme.TEXT)}
+      style={[
+        styles.chip,
+        selected && styles.selectedChip,
+        colors && { borderColor: colors.border },
+      ]}
       contentStyle={styles.chipContent}
       labelStyle={styles.chipText}
       accessibilityLabel={`${label}${selected ? ', selected' : ''}`}

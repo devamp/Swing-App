@@ -62,7 +62,7 @@
     <key>NSLocationAlwaysUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to access your location</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>We use your location to show nearby players and courts.</string>
+    <string>Swing uses your location to find nearby courts and games. Your location is not shared with players.</string>
     <key>NSMotionUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to detect your current motion activity</string>
     <key>RCTMetroPort</key>

@@ -21,8 +21,8 @@ import { Login } from './screens/Login';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/unstable';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
-import Theme from '../theme';
 import { usesNativeTabs } from './nativeTabs';
+import { CourtDetail } from './screens/CourtDetail';
 
 const LegacyHomeTabs = createBottomTabNavigator({
   screenOptions: {
@@ -32,8 +32,6 @@ const LegacyHomeTabs = createBottomTabNavigator({
       animation: 'timing',
       config: { duration: 250 },
     },
-    tabBarActiveTintColor: Theme.PRIMARY,
-    tabBarStyle: { backgroundColor: Theme.SURFACE },
   },
   screens: {
     Dashboard: {
@@ -84,7 +82,6 @@ const HomeTabs = usesNativeTabs
       screenOptions: {
         headerShown: false,
         lazy: true,
-        tabBarActiveTintColor: Theme.PRIMARY,
       },
       screens: {
         Dashboard: {
@@ -100,7 +97,7 @@ const HomeTabs = usesNativeTabs
         FindMatches: {
           screen: FindMatches,
           options: {
-            tabBarLabel: 'Play Map',
+            tabBarLabel: 'PlayMap',
             tabBarIcon: ({ focused }) => ({
               type: 'sfSymbol',
               name: focused ? 'map.fill' : 'map',
@@ -200,6 +197,10 @@ const RootStack = createNativeStackNavigator({
       options: {
         headerShown: false,
       },
+    },
+    CourtDetail: {
+      screen: CourtDetail,
+      options: { headerShown: false },
     },
     MyMatches: {
       screen: MyMatches,

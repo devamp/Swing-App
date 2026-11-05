@@ -265,6 +265,8 @@ class MatchService {
 
   async joinMatch(userId: string, matchId: string) {
     try {
+      if (!userId || authService.getCurrentUser()?.uid !== userId)
+        throw new SwingBadRequestError('Please sign in before joining a match.');
       await runTransaction(Database, async (transaction) => {
         const matchRef = doc(Database, 'Matches', matchId);
 
@@ -285,14 +287,16 @@ class MatchService {
         if (hostId === userId) throw new SwingBadRequestError('You’re already hosting this match.');
 
         // Pre-checks
+        if (!startsAt || !Number.isFinite(startsAt.toMillis()))
+          throw new SwingBadRequestError('This match is no longer available.');
         if (startsAt <= Timestamp.now())
           throw new SwingBadRequestError(
             'This match has already started. Please choose another match.',
           );
-        if (playersNeeded == 0)
-          throw new SwingBadRequestError('This match is full. Please choose another match.');
         if (members.includes(userId))
           throw new SwingBadRequestError('You’ve already joined this match.');
+        if (!Number.isInteger(playersNeeded) || playersNeeded <= 0)
+          throw new SwingBadRequestError('This match is full. Please choose another match.');
 
         // Create membership and decrement open spot
         const userRef = doc(Database, 'Users', userId);
@@ -358,6 +362,42 @@ class MatchService {
       (snapshot) => {
         // Wait for server confirmation rather than refreshing from a cached snapshot.
         if (!snapshot.metadata.fromCache) onChange();
+      },
+      onError,
+    );
+  }
+
+  // PlayMap consumes snapshots directly: no extra fetch on every membership change.
+  subscribeToPlayMapGames(
+    onData: (matches: FoundMatch[], fromCache: boolean) => void,
+    onError: (error: Error) => void,
+  ) {
+    return onSnapshot(
+      discoverableMatchesQuery(),
+      { includeMetadataChanges: true },
+      (snapshot) =>
+        onData(
+          snapshot.docs.map((document) => ({
+            ...(document.data() as Omit<FoundMatch, 'id'>),
+            id: document.id,
+          })),
+          snapshot.metadata.fromCache,
+        ),
+      onError,
+    );
+  }
+
+  subscribeToMatch(
+    matchId: string,
+    onData: (match: FoundMatch | null) => void,
+    onError: (error: Error) => void,
+  ) {
+    return onSnapshot(
+      doc(Database, 'Matches', matchId),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        onData(snapshot.exists() ? ({ ...snapshot.data(), id: snapshot.id } as FoundMatch) : null);
       },
       onError,
     );

@@ -1,10 +1,10 @@
 import type { StaticScreenProps } from '@react-navigation/core';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
-import { useNavigation } from '@react-navigation/native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -26,6 +26,7 @@ import { useToast } from '../../components/ToastProvider';
 import { formatSkillLevel, getRelativeDateLabel } from '../../components/MatchCards';
 import { AppAlert, matchService } from '../../services';
 import { authService } from '../../services/authService';
+import { userService } from '../../services/userService';
 import {
   SwingBadRequestError,
   SwingError,
@@ -58,6 +59,26 @@ export function MatchDetail({ route }: MatchDetailProps) {
     queryFn: () => matchService.getMatchDetailsById(matchId),
   });
 
+  useFocusEffect(
+    useCallback(
+      () =>
+        matchService.subscribeToMatch(
+          matchId,
+          (updated) => queryClient.setQueryData(['matchDetail', matchId], updated),
+          () => {
+            void refetch();
+          },
+        ),
+      [matchId, queryClient, refetch],
+    ),
+  );
+
+  const [, updateClock] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => updateClock((value) => value + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const goBack = () => {
     if (navigation.canGoBack()) navigation.goBack();
     else navigation.navigate('Home');
@@ -78,7 +99,10 @@ export function MatchDetail({ route }: MatchDetailProps) {
       }
       goBack();
     },
-    onError: (error) => SwingError.showAlert(error),
+    onError: (error) => {
+      void refetch();
+      SwingError.showAlert(error);
+    },
   });
 
   const { mutate: joinMatch, isPending: isJoining } = useMutation({
@@ -111,7 +135,10 @@ export function MatchDetail({ route }: MatchDetailProps) {
       }));
       showToast("You're in!", "We'll let the host know about your interest.");
     },
-    onError: (error) => SwingError.showAlert(error),
+    onError: (error) => {
+      void refetch();
+      SwingError.showAlert(error);
+    },
   });
 
   const { mutate: leaveMatch, isPending: isLeaving } = useMutation({
@@ -308,8 +335,23 @@ function MatchInformation({
   const startDate = match.startsAt.toDate();
   const sportLabel = match.sport === 'tennis' ? 'Tennis' : 'Pickleball';
   const hostName = match.hostName?.trim() || 'Match host';
-  const members = new Set(match.members ?? []);
-  const joinedCount = new Set((match.members ?? []).filter((id) => id !== match.userId)).size;
+  const memberIds = [...new Set((match.members ?? []).filter((id) => id !== match.userId))];
+  const memberProfiles = useQueries({
+    queries: memberIds.map((id) => ({
+      queryKey: ['matchPlayer', id],
+      queryFn: () => userService.getUserById(id),
+    })),
+  });
+  const players = [
+    { id: match.userId, name: hostName },
+    ...memberIds.map((id, index) => ({
+      id,
+      name:
+        memberProfiles[index].data?.username?.trim() ||
+        (id === userId ? authService.getCurrentUser()?.displayName?.trim() : undefined) ||
+        'Player',
+    })),
+  ];
   const spots = Math.max(0, match.playersNeeded);
   const hasStarted = startDate.getTime() <= Date.now();
   const statusLabel = hasStarted ? 'Match started' : spots > 0 ? 'Open match' : 'Match full';
@@ -516,38 +558,36 @@ function MatchInformation({
         <View style={styles.sectionHeadingRow}>
           <Text style={[styles.sectionTitle, styles.noBottomMargin]}>Who’s playing</Text>
           <Text style={styles.playerCount}>
-            {joinedCount + 1} {joinedCount === 0 ? 'player' : 'players'}
+            {players.length} {players.length === 1 ? 'player' : 'players'}
           </Text>
         </View>
         <View style={[styles.card, styles.playersCard]}>
-          <View style={styles.playerRow}>
-            <MatchPlayerAvatar player={{ id: match.userId, name: hostName }} size={44} />
-            <View style={styles.flexCopy}>
-              <Text style={styles.playerName}>
-                {hostName}
-                {isHost ? ' (you)' : ''}
-              </Text>
-              <Text style={styles.playerRole}>Match host</Text>
+          {players.map((player, index) => (
+            <View key={player.id} style={[styles.playerRow, index > 0 && styles.memberRow]}>
+              <MatchPlayerAvatar player={player} size={44} />
+              <View style={styles.flexCopy}>
+                <Text style={styles.playerName}>{player.name}</Text>
+                <Text style={styles.playerRole}>
+                  {player.id === match.userId ? 'Match host' : 'Joined player'}
+                </Text>
+              </View>
+              {player.id === match.userId ? (
+                <View style={styles.hostBadge}>
+                  <MaterialCommunityIcons
+                    name="account-star-outline"
+                    size={15}
+                    color={Theme.PRIMARY}
+                  />
+                  <Text style={styles.hostText}>HOST</Text>
+                </View>
+              ) : player.id === userId ? (
+                <View style={styles.hostBadge}>
+                  <MaterialCommunityIcons name="account" size={15} color={Theme.PRIMARY} />
+                  <Text style={styles.hostText}>YOU</Text>
+                </View>
+              ) : null}
             </View>
-            <View style={styles.hostBadge}>
-              <MaterialCommunityIcons name="account-star-outline" size={15} color={Theme.PRIMARY} />
-              <Text style={styles.hostText}>HOST</Text>
-            </View>
-          </View>
-          {joinedCount > 0 ? (
-            <View style={styles.rosterSummary}>
-              <MaterialCommunityIcons
-                name="account-check-outline"
-                size={20}
-                color={Theme.PRIMARY}
-              />
-              <Text style={styles.secondaryText}>
-                {members.has(userId!)
-                  ? 'You have joined this match'
-                  : `${joinedCount} ${joinedCount === 1 ? 'player has' : 'players have'} joined`}
-              </Text>
-            </View>
-          ) : null}
+          ))}
           {!hasStarted && spots > 0 ? (
             <View style={styles.rosterSummary}>
               <MaterialCommunityIcons name="account-plus-outline" size={20} color={Theme.PRIMARY} />
@@ -614,8 +654,10 @@ function JoinMatchFooter({
   const isFull = match.playersNeeded <= 0;
   const canJoin = !isHost && !isMember && !hasStarted && !isFull;
   const canLeave = !isHost && isMember;
+  const canComplete = isHost && hasStarted;
   const isPending = isJoining || isLeaving;
-  const isDisabled = (!canJoin && !canLeave) || isPending;
+  const isDisabled = (!canJoin && !canLeave) || isPending || canComplete;
+
   const title = isHost
     ? 'You’re hosting'
     : isMember
@@ -625,15 +667,18 @@ function JoinMatchFooter({
         : isFull
           ? 'This match is full'
           : 'Ready to play?';
-  const buttonLabel = isHost
-    ? 'Your match'
-    : isMember
-      ? 'Leave match'
-      : hasStarted
-        ? 'Joining closed'
-        : isFull
-          ? 'Match full'
-          : 'Join match';
+  const buttonLabel =
+    isHost && hasStarted
+      ? 'Completed'
+      : isHost
+        ? 'Your match'
+        : isMember
+          ? 'Leave match'
+          : hasStarted
+            ? 'Joining closed'
+            : isFull
+              ? 'Match full'
+              : 'Join match';
 
   return (
     <View style={[styles.joinFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
@@ -665,7 +710,7 @@ function JoinMatchFooter({
               onPress={canLeave ? onLeave : onJoin}
               loading={isPending}
               disabled={isDisabled}
-              buttonColor={canLeave ? '#B54747' : Theme.PRIMARY}
+              buttonColor={canLeave ? Theme.DANGER : Theme.PRIMARY}
               textColor={Theme.SURFACE}
               style={[styles.joinButton, isCompact && styles.joinButtonFullWidth]}
               labelStyle={styles.joinButtonLabel}
@@ -897,6 +942,12 @@ const styles = StyleSheet.create({
   playerCount: { color: Theme.PRIMARY, fontSize: 12, fontWeight: '700' },
   playersCard: { padding: 18 },
   playerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  memberRow: {
+    borderTopWidth: 1,
+    borderTopColor: Theme.PRIMARY_BORDER,
+    paddingTop: 14,
+    marginTop: 14,
+  },
   playerName: { color: Theme.TEXT, fontSize: 15, lineHeight: 21, fontWeight: '700' },
   playerRole: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, marginTop: 3 },
   hostBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
