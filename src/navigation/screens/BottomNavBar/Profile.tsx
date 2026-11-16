@@ -34,6 +34,7 @@ import { userService } from '../../../services/userService';
 import { Database } from '../../../services/firebase';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
+import { TabScrollContent } from '../../TabScrollContent';
 import { getPlayerInitials } from '../../../utils';
 import { OnboardingMatchPreferencesParams } from '../onboarding/OnboardingFlowTypes';
 import {
@@ -561,151 +562,160 @@ export function Profile() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <CourtBackground />
-      <ScrollView
-        contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.screenTitle}>Profile</Text>
-        <View style={styles.profileHeader}>
-          <View style={styles.avatarFrame}>
-            <View
-              style={styles.avatarHalo}
-              pointerEvents="none"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            />
-            <Avatar photoUrl={initialForm.photoUrl} name={name} />
-          </View>
-          <Text style={styles.displayName}>{name}</Text>
-          <View style={styles.locationRow}>
-            <MaterialCommunityIcons
-              name="map-marker-outline"
-              size={18}
-              color={Theme.SUB_TEXT_COLOR}
-            />
-            <Text style={styles.locationText}>
-              {initialForm.location || 'General area not added'}
-            </Text>
-          </View>
-          {initialForm.availabilityStatus ? (
-            <View style={styles.statusPill}>
-              <View style={styles.statusDot} />
-              <Text style={styles.statusText}>{initialForm.availabilityStatus}</Text>
-            </View>
-          ) : null}
-          {initialForm.bio ? <Text style={styles.bio}>{initialForm.bio}</Text> : null}
-          <Button
-            mode="contained"
-            icon="account-edit-outline"
-            onPress={() => setEditVisible(true)}
-            buttonColor={Theme.PRIMARY}
-            contentStyle={styles.editButtonContent}
-            style={styles.editButton}
-          >
-            Edit Profile
-          </Button>
-        </View>
-
-        {completionMessage && !completionDismissed ? (
-          <View style={styles.completionCard}>
-            <View style={styles.completionIcon}>
-              <MaterialCommunityIcons
-                name="account-check-outline"
-                size={24}
-                color={Theme.PRIMARY}
+      <TabScrollContent>
+        <ScrollView
+          contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
+          style={styles.scrollView}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.screenTitle}>Profile</Text>
+          <View style={styles.profileHeader}>
+            <View style={styles.avatarFrame}>
+              <View
+                style={styles.avatarHalo}
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
               />
+              <Avatar photoUrl={initialForm.photoUrl} name={name} />
             </View>
-            <View style={styles.completionCopy}>
-              <Text style={styles.completionTitle}>Complete your profile</Text>
-              <Text style={styles.completionText}>{completionMessage}</Text>
-              <Pressable onPress={() => setEditVisible(true)} style={styles.inlineAction}>
-                <Text style={styles.inlineActionText}>Add details</Text>
-              </Pressable>
+            <Text style={styles.displayName}>{name}</Text>
+            <View style={styles.locationRow}>
+              <MaterialCommunityIcons
+                name="map-marker-outline"
+                size={18}
+                color={Theme.SUB_TEXT_COLOR}
+              />
+              <Text style={styles.locationText}>
+                {initialForm.location || 'General area not added'}
+              </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss profile completion prompt"
-              onPress={() => setCompletionDismissed(true)}
-              style={styles.dismissButton}
+            {initialForm.availabilityStatus ? (
+              <View style={styles.statusPill}>
+                <View style={styles.statusDot} />
+                <Text style={styles.statusText}>{initialForm.availabilityStatus}</Text>
+              </View>
+            ) : null}
+            {initialForm.bio ? <Text style={styles.bio}>{initialForm.bio}</Text> : null}
+            <Button
+              mode="contained"
+              icon="account-edit-outline"
+              onPress={() => setEditVisible(true)}
+              buttonColor={Theme.PRIMARY}
+              contentStyle={styles.editButtonContent}
+              style={styles.editButton}
             >
-              <MaterialCommunityIcons name="close" size={20} color={Theme.SUB_TEXT_COLOR} />
-            </Pressable>
+              Edit Profile
+            </Button>
           </View>
-        ) : null}
 
-        <SectionCard title="Playing Profile" onEdit={() => setEditVisible(true)}>
-          <View style={styles.sportsList}>
-            {sports.length ? (
-              sports.map((sport) => (
-                <View key={sport} style={styles.sportRow}>
-                  <View style={styles.sportIcon}>
-                    <MaterialCommunityIcons
-                      name={sport === 'Tennis' ? 'tennis' : 'table-tennis'}
-                      size={24}
-                      color={Theme.PRIMARY}
-                    />
-                  </View>
-                  <Text style={styles.sportName}>{sport}</Text>
-                  <View style={styles.skillBadge}>
-                    <Text style={styles.skillText}>{initialForm.sports?.[sport]}</Text>
-                  </View>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.emptyText}>Add a sport to start finding players.</Text>
-            )}
-          </View>
-          <View style={styles.preferencesGrid}>
-            <PreferenceItem label="Game Type" value={initialForm.preferredGameType || 'Not set'} />
-            <PreferenceItem label="Play Style" value={initialForm.playStyle || 'Not set'} />
-            <PreferenceItem
-              label="Availability"
-              value={availability.length ? availability.join(' · ') : 'Not set'}
-            />
-            {!availability.length ? (
+          {completionMessage && !completionDismissed ? (
+            <View style={styles.completionCard}>
+              <View style={styles.completionIcon}>
+                <MaterialCommunityIcons
+                  name="account-check-outline"
+                  size={24}
+                  color={Theme.PRIMARY}
+                />
+              </View>
+              <View style={styles.completionCopy}>
+                <Text style={styles.completionTitle}>Complete your profile</Text>
+                <Text style={styles.completionText}>{completionMessage}</Text>
+                <Pressable onPress={() => setEditVisible(true)} style={styles.inlineAction}>
+                  <Text style={styles.inlineActionText}>Add details</Text>
+                </Pressable>
+              </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Set availability in edit profile"
-                onPress={() => setEditVisible(true)}
-                style={({ pressed }) => [styles.availabilityAction, pressed && styles.pressed]}
+                accessibilityLabel="Dismiss profile completion prompt"
+                onPress={() => setCompletionDismissed(true)}
+                style={styles.dismissButton}
               >
-                <Text style={styles.sectionEditText}>Set Availability</Text>
+                <MaterialCommunityIcons name="close" size={20} color={Theme.SUB_TEXT_COLOR} />
               </Pressable>
-            ) : null}
-          </View>
-        </SectionCard>
+            </View>
+          ) : null}
 
-        <SectionCard title="Match Stats">
-          <View style={styles.activityRow}>
-            <ActivityItem
-              icon="account-check-outline"
-              count={activity.completed}
-              label="Completed"
-              onPress={() => navigation.navigate('Home', { screen: 'Dashboard' })}
+          <SectionCard title="Playing Profile" onEdit={() => setEditVisible(true)}>
+            <View style={styles.sportsList}>
+              {sports.length ? (
+                sports.map((sport) => (
+                  <View key={sport} style={styles.sportRow}>
+                    <View style={styles.sportIcon}>
+                      <MaterialCommunityIcons
+                        name={sport === 'Tennis' ? 'tennis' : 'table-tennis'}
+                        size={24}
+                        color={Theme.PRIMARY}
+                      />
+                    </View>
+                    <Text style={styles.sportName}>{sport}</Text>
+                    <View style={styles.skillBadge}>
+                      <Text style={styles.skillText}>{initialForm.sports?.[sport]}</Text>
+                    </View>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.emptyText}>Add a sport to start finding players.</Text>
+              )}
+            </View>
+            <View style={styles.preferencesGrid}>
+              <PreferenceItem
+                label="Game Type"
+                value={initialForm.preferredGameType || 'Not set'}
+              />
+              <PreferenceItem label="Play Style" value={initialForm.playStyle || 'Not set'} />
+              <PreferenceItem
+                label="Availability"
+                value={availability.length ? availability.join(' · ') : 'Not set'}
+              />
+              {!availability.length ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Set availability in edit profile"
+                  onPress={() => setEditVisible(true)}
+                  style={({ pressed }) => [styles.availabilityAction, pressed && styles.pressed]}
+                >
+                  <Text style={styles.sectionEditText}>Set Availability</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </SectionCard>
+
+          <SectionCard title="Match Stats">
+            <View style={styles.activityRow}>
+              <ActivityItem
+                icon="account-check-outline"
+                count={activity.completed}
+                label="Completed"
+                onPress={() => navigation.navigate('Home', { screen: 'Dashboard' })}
+              />
+              <ActivityItem
+                icon="account-multiple-outline"
+                count={activity.joined}
+                label="Joined"
+              />
+              <ActivityItem icon="whistle-outline" count={activity.hosted} label="Hosted" />
+            </View>
+          </SectionCard>
+
+          <SectionCard title="Account">
+            <AccountRow
+              icon="logout"
+              label="Log Out"
+              onPress={confirmLogOut}
+              loading={logoutMutation.isPending}
             />
-            <ActivityItem icon="account-multiple-outline" count={activity.joined} label="Joined" />
-            <ActivityItem icon="whistle-outline" count={activity.hosted} label="Hosted" />
-          </View>
-        </SectionCard>
-
-        <SectionCard title="Account">
-          <AccountRow
-            icon="logout"
-            label="Log Out"
-            onPress={confirmLogOut}
-            loading={logoutMutation.isPending}
-          />
-          <View style={styles.accountDivider} />
-          <AccountRow
-            icon="delete-outline"
-            label="Delete Account"
-            onPress={confirmDelete}
-            destructive
-          />
-        </SectionCard>
-      </ScrollView>
+            <View style={styles.accountDivider} />
+            <AccountRow
+              icon="delete-outline"
+              label="Delete Account"
+              onPress={confirmDelete}
+              destructive
+            />
+          </SectionCard>
+        </ScrollView>
+      </TabScrollContent>
 
       {editVisible ? (
         <EditProfileModal

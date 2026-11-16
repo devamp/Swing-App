@@ -42,6 +42,7 @@ import type { Place } from '../../../services/playMapService';
 import type { User } from '../../../types';
 import Constants from '../../../constants';
 import { usesNativeTabs } from '../../nativeTabs';
+import { TabScrollContent } from '../../TabScrollContent';
 
 export function FindMatches() {
   const navigation = useNavigation();
@@ -120,10 +121,11 @@ export function FindMatches() {
     Number(filters.radius !== 10) +
     Number(filters.skill !== 'any') +
     Number(filters.time !== 'any');
-  // The native navigator doesn't expose BottomTabBarHeightContext. Reserve the
-  // floating UIKit bar plus the home-indicator safe area instead.
+  // Keep overlays clear of the floating UIKit bar while the map and list
+  // continue underneath it, including the space on either side.
   const bottomInset = usesNativeTabs ? insets.bottom + 60 : 0;
-  const previewHeight = Math.max(140, Math.min(350, stageHeight * 0.52));
+  const availableStageHeight = Math.max(0, stageHeight - bottomInset);
+  const previewHeight = Math.max(140, Math.min(350, availableStageHeight * 0.52));
   const choosePlace = (place: Place) => {
     locationRequest.current++;
     userMoved.current = true;
@@ -252,7 +254,7 @@ export function FindMatches() {
         </Pressable>
       </View>
       <View
-        style={[styles.stage, { marginBottom: bottomInset }]}
+        style={styles.stage}
         onLayout={(event) => setStageHeight(event.nativeEvent.layout.height)}
       >
         {view === 'map' ? (
@@ -267,45 +269,54 @@ export function FindMatches() {
             onSelect={(items) => (items.length === 1 ? selectResult(items[0]) : setGroup(items))}
           />
         ) : (
-          <FlatList
-            ref={list}
-            data={results}
-            keyExtractor={(item) => item.id}
-            renderItem={renderResult}
-            contentContainerStyle={[
-              styles.listContent,
-              { paddingTop: controlHeight + 22, paddingBottom: selected ? previewHeight + 24 : 24 },
-            ]}
-            refreshing={data.refreshing}
-            onRefresh={data.retry}
-            ListEmptyComponent={
-              !data.loading ? (
-                <Text style={[styles.emptyList, { color: colors.secondary }]}>
-                  Change your search area or filters to explore.
-                </Text>
-              ) : null
-            }
-            onScrollToIndexFailed={({ index }) =>
-              list.current?.scrollToOffset({ offset: index * 220, animated: !reduceMotion })
-            }
-            onContentSizeChange={() => {
-              if (selected) {
-                const index = results.findIndex((item) => item.id === selected.id);
-                if (index >= 0)
-                  list.current?.scrollToIndex({
-                    index,
-                    animated: false,
-                    viewOffset: controlHeight + 12,
-                  });
+          <TabScrollContent>
+            <FlatList
+              ref={list}
+              data={results}
+              keyExtractor={(item) => item.id}
+              renderItem={renderResult}
+              contentContainerStyle={[
+                styles.listContent,
+                {
+                  paddingTop: controlHeight + 22,
+                  paddingBottom: bottomInset + (selected ? previewHeight + 24 : 24),
+                },
+              ]}
+              refreshing={data.refreshing}
+              onRefresh={data.retry}
+              ListEmptyComponent={
+                !data.loading ? (
+                  <Text style={[styles.emptyList, { color: colors.secondary }]}>
+                    Change your search area or filters to explore.
+                  </Text>
+                ) : null
               }
-            }}
-          />
+              onScrollToIndexFailed={({ index }) =>
+                list.current?.scrollToOffset({ offset: index * 220, animated: !reduceMotion })
+              }
+              onContentSizeChange={() => {
+                if (selected) {
+                  const index = results.findIndex((item) => item.id === selected.id);
+                  if (index >= 0)
+                    list.current?.scrollToIndex({
+                      index,
+                      animated: false,
+                      viewOffset: controlHeight + 12,
+                    });
+                }
+              }}
+            />
+          </TabScrollContent>
         )}
         <View
           pointerEvents="box-none"
           style={[
             styles.controls,
-            { maxHeight: selected ? stageHeight - previewHeight - 32 : stageHeight - 20 },
+            {
+              maxHeight: selected
+                ? availableStageHeight - previewHeight - 32
+                : availableStageHeight - 20,
+            },
           ]}
           onLayout={(event) => setControlHeight(event.nativeEvent.layout.height)}
         >
@@ -493,14 +504,13 @@ export function FindMatches() {
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
+                bottom: bottomInset + 10,
                 maxHeight: previewHeight,
               },
             ]}
             onAccessibilityEscape={() => setSelected(null)}
           >
-            <GlassSurface
-              style={[styles.previewChrome, { backgroundColor: colors.surface }]}
-            >
+            <GlassSurface style={[styles.previewChrome, { backgroundColor: colors.surface }]}>
               <Text
                 accessibilityRole="header"
                 style={[styles.controlLabel, { color: colors.accent }]}

@@ -27,6 +27,7 @@ import { authService } from '../../../services/authService';
 import { userService } from '../../../services/userService';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
+import { TabScrollContent } from '../../TabScrollContent';
 import type { User } from '../../../types';
 import { Section } from '../../../utils';
 
@@ -188,149 +189,151 @@ export function Home() {
       {isUserLoading ? (
         <ActivityIndicator color={Theme.PRIMARY} />
       ) : (
-        <ScrollView
-          contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
-          style={Theme.styles.scrollView}
-          contentContainerStyle={[Theme.styles.scrollContent, styles.scrollContent]}
-          showsVerticalScrollIndicator={false}
-        >
-          <HomeHeader
-            userName={userName}
-            onOpenProfile={() => navigation.navigate('Home', { screen: 'Profile' })}
-            onFindMatch={openPlayMap}
-          />
-
-          <Section title="Upcoming Match" icon="calendar-clock">
-            {isUpcomingMatchLoading ? (
-              <View style={styles.sectionLoader}>
-                <ActivityIndicator color={Theme.PRIMARY} />
-              </View>
-            ) : isUpcomingMatchError ? (
-              <View style={styles.loadError}>
-                <Text style={styles.loadErrorText}>Couldn’t load your upcoming match.</Text>
-                <Button compact mode="text" onPress={() => refetchUpcomingMatch()}>
-                  Try again
-                </Button>
-              </View>
-            ) : upcomingMatch ? (
-              <UpcomingMatchCard
-                match={upcomingMatch}
-                onPress={() => openMatchDetails(upcomingMatch.id)}
-              />
-            ) : (
-              <NoUpcomingMatch onFindMatch={openPlayMap} onCreateMatch={openCreateMatch} />
-            )}
-          </Section>
-
-          <Section title="Quick Actions" icon="gesture-double-tap">
-            <View
-              style={[
-                styles.quickActionsMenu,
-                (fontScale > 1.3 || width < 360) && styles.stackedActions,
-              ]}
-            >
-              {(
-                [
-                  ['Create Match', 'plus', openCreateMatch],
-                  ['My Matches', 'calendar-outline', () => navigation.navigate('MyMatches')],
-                  ['Explore Map', 'map-search-outline', openPlayMap],
-                ] as const
-              ).map(([label, icon, onPress]) => (
-                <Pressable
-                  key={label}
-                  accessibilityRole="button"
-                  onPress={onPress}
-                  style={({ pressed }) => [styles.quickActionButton, pressed && styles.pressed]}
-                >
-                  <View style={styles.quickActionIcon}>
-                    <MaterialCommunityIcons name={icon} size={28} color={Theme.PRIMARY} />
-                  </View>
-                  <Text style={styles.quickActionLabel}>{label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </Section>
-
-          <Section
-            title="Matches Near You"
-            icon="map-marker-radius-outline"
-            headerAction={
-              nearbyMatches.length > 0 && !areNearbyMatchesError ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Open match discovery"
-                  hitSlop={8}
-                  onPress={openPlayMap}
-                  style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}
-                >
-                  <Text style={styles.inlineActionText}>See all</Text>
-                  <MaterialCommunityIcons name="arrow-right" size={15} color={Theme.PRIMARY} />
-                </Pressable>
-              ) : undefined
-            }
+        <TabScrollContent>
+          <ScrollView
+            contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
+            style={Theme.styles.scrollView}
+            contentContainerStyle={[Theme.styles.scrollContent, styles.scrollContent]}
+            showsVerticalScrollIndicator={false}
           >
-            {isUserError && !center ? (
-              <View style={styles.nearbyEmptyState}>
-                <Text style={styles.loadErrorText}>Couldn’t load your search area.</Text>
-                <Button onPress={() => refetchUser()}>Try again</Button>
-              </View>
-            ) : locating || areNearbyMatchesLoading ? (
-              <View style={styles.sectionLoader} accessibilityLiveRegion="polite">
-                <ActivityIndicator color={Theme.PRIMARY} />
-                <Text style={styles.searchArea}>
-                  {locating ? 'Finding your location…' : 'Finding nearby matches…'}
-                </Text>
-              </View>
-            ) : !center ? (
-              <View style={styles.emptyMatchCard}>
-                <Text style={styles.emptyMatchTitle}>Choose a search location</Text>
-                <Text style={styles.emptyMatchMessage}>
-                  {locationError || 'Use your current location to find nearby matches.'}
-                </Text>
-                <Button
-                  mode="outlined"
-                  onPress={permissionBlocked ? () => Linking.openSettings() : useCurrentLocation}
-                >
-                  {permissionBlocked ? 'Open settings' : 'Use current location'}
-                </Button>
-              </View>
-            ) : areNearbyMatchesError ? (
-              <View style={styles.nearbyEmptyState}>
-                <Text style={styles.loadErrorText}>Couldn’t load nearby matches.</Text>
-                <Button mode="text" onPress={() => refetchNearbyMatches()}>
-                  Try again
-                </Button>
-              </View>
-            ) : nearbyMatches.length ? (
-              <View style={styles.nearbyMatchesRow}>
-                {nearbyMatches.map((match) => (
-                  <NearbyMatchCard
-                    key={match.id}
-                    match={match}
-                    onPress={() => openMatchDetails(match.id)}
-                  />
+            <HomeHeader
+              userName={userName}
+              onOpenProfile={() => navigation.navigate('Home', { screen: 'Profile' })}
+              onFindMatch={openPlayMap}
+            />
+
+            <Section title="Upcoming Match" icon="calendar-clock">
+              {isUpcomingMatchLoading ? (
+                <View style={styles.sectionLoader}>
+                  <ActivityIndicator color={Theme.PRIMARY} />
+                </View>
+              ) : isUpcomingMatchError ? (
+                <View style={styles.loadError}>
+                  <Text style={styles.loadErrorText}>Couldn’t load your upcoming match.</Text>
+                  <Button compact mode="text" onPress={() => refetchUpcomingMatch()}>
+                    Try again
+                  </Button>
+                </View>
+              ) : upcomingMatch ? (
+                <UpcomingMatchCard
+                  match={upcomingMatch}
+                  onPress={() => openMatchDetails(upcomingMatch.id)}
+                />
+              ) : (
+                <NoUpcomingMatch onFindMatch={openPlayMap} onCreateMatch={openCreateMatch} />
+              )}
+            </Section>
+
+            <Section title="Quick Actions" icon="gesture-double-tap">
+              <View
+                style={[
+                  styles.quickActionsMenu,
+                  (fontScale > 1.3 || width < 360) && styles.stackedActions,
+                ]}
+              >
+                {(
+                  [
+                    ['Create Match', 'plus', openCreateMatch],
+                    ['My Matches', 'calendar-outline', () => navigation.navigate('MyMatches')],
+                    ['Explore Map', 'map-search-outline', openPlayMap],
+                  ] as const
+                ).map(([label, icon, onPress]) => (
+                  <Pressable
+                    key={label}
+                    accessibilityRole="button"
+                    onPress={onPress}
+                    style={({ pressed }) => [styles.quickActionButton, pressed && styles.pressed]}
+                  >
+                    <View style={styles.quickActionIcon}>
+                      <MaterialCommunityIcons name={icon} size={28} color={Theme.PRIMARY} />
+                    </View>
+                    <Text style={styles.quickActionLabel}>{label}</Text>
+                  </Pressable>
                 ))}
               </View>
-            ) : (
-              <View style={styles.emptyMatchCard}>
-                <View style={styles.emptyMatchIcon}>
-                  <MaterialCommunityIcons
-                    name="map-search-outline"
-                    size={27}
-                    color={Theme.PRIMARY}
-                    accessible={false}
-                  />
+            </Section>
+
+            <Section
+              title="Matches Near You"
+              icon="map-marker-radius-outline"
+              headerAction={
+                nearbyMatches.length > 0 && !areNearbyMatchesError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Open match discovery"
+                    hitSlop={8}
+                    onPress={openPlayMap}
+                    style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.inlineActionText}>See all</Text>
+                    <MaterialCommunityIcons name="arrow-right" size={15} color={Theme.PRIMARY} />
+                  </Pressable>
+                ) : undefined
+              }
+            >
+              {isUserError && !center ? (
+                <View style={styles.nearbyEmptyState}>
+                  <Text style={styles.loadErrorText}>Couldn’t load your search area.</Text>
+                  <Button onPress={() => refetchUser()}>Try again</Button>
                 </View>
-                <Text accessibilityRole="header" style={styles.emptyMatchTitle}>
-                  No matches nearby yet
-                </Text>
-                <Text style={styles.emptyMatchMessage}>
-                  Couldn't find any open matches nearby. Create a match to get a game started.
-                </Text>
-              </View>
-            )}
-          </Section>
-        </ScrollView>
+              ) : locating || areNearbyMatchesLoading ? (
+                <View style={styles.sectionLoader} accessibilityLiveRegion="polite">
+                  <ActivityIndicator color={Theme.PRIMARY} />
+                  <Text style={styles.searchArea}>
+                    {locating ? 'Finding your location…' : 'Finding nearby matches…'}
+                  </Text>
+                </View>
+              ) : !center ? (
+                <View style={styles.emptyMatchCard}>
+                  <Text style={styles.emptyMatchTitle}>Choose a search location</Text>
+                  <Text style={styles.emptyMatchMessage}>
+                    {locationError || 'Use your current location to find nearby matches.'}
+                  </Text>
+                  <Button
+                    mode="outlined"
+                    onPress={permissionBlocked ? () => Linking.openSettings() : useCurrentLocation}
+                  >
+                    {permissionBlocked ? 'Open settings' : 'Use current location'}
+                  </Button>
+                </View>
+              ) : areNearbyMatchesError ? (
+                <View style={styles.nearbyEmptyState}>
+                  <Text style={styles.loadErrorText}>Couldn’t load nearby matches.</Text>
+                  <Button mode="text" onPress={() => refetchNearbyMatches()}>
+                    Try again
+                  </Button>
+                </View>
+              ) : nearbyMatches.length ? (
+                <View style={styles.nearbyMatchesRow}>
+                  {nearbyMatches.map((match) => (
+                    <NearbyMatchCard
+                      key={match.id}
+                      match={match}
+                      onPress={() => openMatchDetails(match.id)}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyMatchCard}>
+                  <View style={styles.emptyMatchIcon}>
+                    <MaterialCommunityIcons
+                      name="map-search-outline"
+                      size={27}
+                      color={Theme.PRIMARY}
+                      accessible={false}
+                    />
+                  </View>
+                  <Text accessibilityRole="header" style={styles.emptyMatchTitle}>
+                    No matches nearby yet
+                  </Text>
+                  <Text style={styles.emptyMatchMessage}>
+                    Couldn't find any open matches nearby. Create a match to get a game started.
+                  </Text>
+                </View>
+              )}
+            </Section>
+          </ScrollView>
+        </TabScrollContent>
       )}
     </SafeAreaView>
   );
