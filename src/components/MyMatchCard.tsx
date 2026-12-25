@@ -1,3 +1,4 @@
+import { MatchRatings, ratingsAccessibilitySuffix } from './MatchRatings';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { MyMatch } from '../data/myMatches';
@@ -19,7 +20,7 @@ export default function MyMatchCard({ item, onPress }: { item: MyMatch; onPress:
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${match.matchName}, ${date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${time}, ${match.matchCourtLocation.name}, ${role === 'hosted' ? 'you’re hosting' : 'you’ve joined'}. View match details.`}
+      accessibilityLabel={`${match.matchName}, ${date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${time}, ${match.matchCourtLocation.name}, ${role === 'hosted' ? 'you’re hosting' : 'you’ve joined'}${ratingsAccessibilitySuffix(match)}. View match details.`}
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
@@ -71,6 +72,7 @@ export default function MyMatchCard({ item, onPress }: { item: MyMatch; onPress:
           </View>
         </View>
       </View>
+      <MatchRatings match={match} />
       <View style={styles.footer}>
         <View style={styles.playersRow}>
           <View style={styles.avatars}>

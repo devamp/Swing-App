@@ -1,14 +1,16 @@
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
-import MaterialCommunityIcons from "@react-native-vector-icons/material-design-icons/static";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button } from 'react-native-paper';
 import Theme from '../../../theme';
 import type { SportPreference } from './OnboardingFlowTypes';
 
+import { OnboardingHeader } from './OnboardingHeader';
+
 type SportOption = {
-  name: Exclude<SportPreference, 'Both'>;
+  name: SportPreference;
   copy: string;
   image: ReturnType<typeof require>;
 };
@@ -18,37 +20,20 @@ const BOTH_SPORTS_IMAGE = require('../../../../assets/both-sport.png');
 const SPORTS: SportOption[] = [
   {
     name: 'Tennis',
-    copy: 'Find partners for rallies, singles, and doubles.',
+    copy: 'Find a tennis match near you.',
     image: require('../../../../assets/tennis-court.png'),
   },
   {
     name: 'Pickleball',
-    copy: 'Match with players for casual games and open play.',
+    copy: 'Find a pickleball match near you.',
     image: require('../../../../assets/pickle-ball-court.png'),
   },
+  { name: 'Both', copy: 'See tennis and pickleball in one search.', image: BOTH_SPORTS_IMAGE },
 ];
 
 export function OnboardingChooseSport() {
   const navigation = useNavigation();
-  const [selectedSports, setSelectedSports] = useState<Array<'Tennis' | 'Pickleball'>>([]);
-
-  const selectedSport = useMemo<SportPreference | ''>(() => {
-    if (selectedSports.length === 2) {
-      return 'Both';
-    }
-
-    return selectedSports[0] ?? '';
-  }, [selectedSports]);
-
-  const toggleSport = (sport: 'Tennis' | 'Pickleball') => {
-    setSelectedSports((current) =>
-      current.includes(sport) ? current.filter((item) => item !== sport) : [...current, sport],
-    );
-  };
-
-  const selectBoth = () => {
-    setSelectedSports((current) => (current.length === 2 ? [] : ['Tennis', 'Pickleball']));
-  };
+  const [selectedSport, setSelectedSport] = useState<SportPreference | null>(null);
 
   const handleContinue = () => {
     if (!selectedSport) {
@@ -65,98 +50,42 @@ export function OnboardingChooseSport() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <View>
-          <Text style={[Theme.styles.subtext, { fontWeight: 600 }]}>Step 1 of 3</Text>
-          <Text style={[Theme.styles.screenHeader, styles.header]}>What do you want to play?</Text>
-          <Text style={Theme.styles.subtext}>
-            Choose one or both sports so Swing can tune your matches.
-          </Text>
-        </View>
+        <OnboardingHeader
+          step={1}
+          title="What do you want to play?"
+          description="Choose a sport or search for both."
+        />
 
         <View style={styles.cardGrid}>
           {SPORTS.map((sport) => {
-            const isSelected = selectedSports.includes(sport.name);
-
+            const isSelected = selectedSport === sport.name;
             return (
-              <View key={sport.name} style={styles.sportCardContainer}>
-                <Button
-                  mode={isSelected ? 'contained' : 'outlined'}
-                  onPress={() => toggleSport(sport.name)}
-                  buttonColor={isSelected ? Theme.PRIMARY : Theme.SURFACE}
-                  textColor={isSelected ? Theme.SURFACE : Theme.PRIMARY}
-                  style={[styles.sportCard, isSelected && styles.selectedCard]}
-                  contentStyle={styles.sportCardButtonContent}
-                  labelStyle={styles.hiddenButtonLabel}
-                  accessibilityLabel={`${sport.name}${isSelected ? ', selected' : ''}. ${
-                    sport.copy
-                  }`}
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  {sport.name}
-                </Button>
-                <View pointerEvents="none" style={styles.sportCardContent}>
-                  <View style={[styles.iconFrame, isSelected && styles.selectedIconFrame]}>
-                    <Image source={sport.image} style={styles.sportIcon} resizeMode="contain" />
-                  </View>
-                  <View style={styles.cardText}>
-                    <Text style={[styles.cardTitle, isSelected && styles.selectedCardTitle]}>
-                      {sport.name}
-                    </Text>
-                    <Text style={[styles.cardCopy, isSelected && styles.selectedCardCopy]}>
-                      {sport.copy}
-                    </Text>
-                  </View>
-                  {isSelected ? (
-                    <MaterialCommunityIcons name="check-circle" size={24} color={Theme.SURFACE} />
-                  ) : null}
+              <Pressable
+                key={sport.name}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: isSelected }}
+                accessibilityLabel={sport.name}
+                accessibilityHint={sport.copy}
+                onPress={() => setSelectedSport(sport.name)}
+                style={[styles.sportCard, isSelected && styles.selectedCard]}
+              >
+                <View style={[styles.iconFrame, isSelected && styles.selectedIconFrame]}>
+                  <Image source={sport.image} style={styles.sportIcon} resizeMode="contain" />
                 </View>
-              </View>
+                <View style={styles.cardText}>
+                  <Text style={[styles.cardTitle, isSelected && styles.selectedCardTitle]}>
+                    {sport.name}
+                  </Text>
+                  <Text style={[styles.cardCopy, isSelected && styles.selectedCardCopy]}>
+                    {sport.copy}
+                  </Text>
+                </View>
+                {isSelected ? (
+                  <MaterialCommunityIcons name="check-circle" size={24} color={Theme.SURFACE} />
+                ) : null}
+              </Pressable>
             );
           })}
-
-          <View style={styles.sportCardContainer}>
-            <Button
-              mode={selectedSport === 'Both' ? 'contained' : 'outlined'}
-              onPress={selectBoth}
-              buttonColor={selectedSport === 'Both' ? Theme.PRIMARY : Theme.SURFACE}
-              textColor={selectedSport === 'Both' ? Theme.SURFACE : Theme.PRIMARY}
-              style={[
-                styles.sportCard,
-                styles.bothCard,
-                selectedSport === 'Both' && styles.selectedCard,
-              ]}
-              contentStyle={styles.bothCardButtonContent}
-              labelStyle={styles.hiddenButtonLabel}
-              accessibilityLabel={`Both${
-                selectedSport === 'Both' ? ', selected' : ''
-              }. See tennis and pickleball players in one search.`}
-              accessibilityState={{ selected: selectedSport === 'Both' }}
-            >
-              Both
-            </Button>
-            <View pointerEvents="none" style={[styles.sportCardContent, styles.bothCardContent]}>
-              <View
-                style={[styles.iconFrame, selectedSport === 'Both' && styles.selectedIconFrame]}
-              >
-                <Image source={BOTH_SPORTS_IMAGE} style={styles.sportIcon} resizeMode="contain" />
-              </View>
-              <View style={styles.cardText}>
-                <Text
-                  style={[styles.cardTitle, selectedSport === 'Both' && styles.selectedCardTitle]}
-                >
-                  Both
-                </Text>
-                <Text
-                  style={[styles.cardCopy, selectedSport === 'Both' && styles.selectedCardCopy]}
-                >
-                  See tennis and pickleball players in one search.
-                </Text>
-              </View>
-              {selectedSport === 'Both' ? (
-                <MaterialCommunityIcons name="check-circle" size={24} color={Theme.SURFACE} />
-              ) : null}
-            </View>
-          </View>
         </View>
 
         <Button
@@ -180,22 +109,14 @@ export function OnboardingChooseSport() {
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 20,
-    paddingTop: 28,
+    paddingTop: 12,
     paddingBottom: 30,
     gap: 18,
   },
-  header: {
-    fontSize: 28,
-    lineHeight: 34,
-    marginBottom: 8,
-  },
-  cardGrid: {
-    gap: 12,
-  },
-  sportCardContainer: {
-    position: 'relative',
-  },
+  cardGrid: { gap: 12 },
   sportCard: {
+    minHeight: 124,
+    backgroundColor: Theme.SURFACE,
     width: '100%',
     borderRadius: 18,
     borderWidth: 1,
@@ -205,25 +126,10 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
     elevation: 2,
-  },
-  sportCardButtonContent: {
-    minHeight: 144,
-  },
-  bothCardButtonContent: {
-    minHeight: 124,
-  },
-  hiddenButtonLabel: {
-    opacity: 0,
-  },
-  sportCardContent: {
-    ...StyleSheet.absoluteFill,
     padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-  },
-  bothCardContent: {
-    minHeight: 124,
   },
   selectedCard: {
     backgroundColor: Theme.PRIMARY,
@@ -249,9 +155,6 @@ const styles = StyleSheet.create({
   sportIcon: {
     width: 58,
     height: 58,
-  },
-  bothCard: {
-    borderRadius: 18,
   },
   cardText: {
     flex: 1,

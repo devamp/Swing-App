@@ -22,11 +22,15 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Button, Searchbar } from 'react-native-paper';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, PROVIDER_GOOGLE, type LatLng, type Region } from 'react-native-maps';
-import SelectableChip from '../../components/SelectableChip';
+import { RatingField } from '../../components/RatingField';
+import { TennisRatingSlider } from './onboarding/TennisRatingSlider';
+import { useMatchRating } from '../../hooks/useMatchRating';
+import { formatRating, type Rating } from '../../services/ratings';
 import { UpcomingMatchCard } from '../../components/MatchCards';
 import { useToast } from '../../components/ToastProvider';
 import Theme from '../../theme';
@@ -44,16 +48,20 @@ const ERROR = Theme.paperTheme.colors.error;
 const SKILL_LEVELS: Array<{ value: SkillLevel; label: string }> = [
   { value: 'any', label: 'Any Skill' },
   { value: 'beginner', label: 'Beginner' },
-  { value: 'casual', label: 'Casual' },
   { value: 'intermediate', label: 'Intermediate' },
   { value: 'advanced', label: 'Advanced' },
-  { value: 'competitive', label: 'Competitive' },
 ];
 
-const GAME_TYPES: Record<Sport, string[]> = {
-  tennis: ['Rally', 'Singles', 'Doubles', 'Casual Match'],
-  pickleball: ['Singles', 'Doubles', 'Open Play', 'Casual Match'],
-};
+const SPORTS = [
+  { value: 'tennis', label: 'Tennis', icon: 'tennis' },
+  { value: 'pickleball', label: 'Pickleball', icon: 'table-tennis' },
+] as const;
+
+const GAME_TYPES = [
+  { value: 'Singles', label: 'Singles', icon: 'account-outline' },
+  { value: 'Doubles', label: 'Doubles', icon: 'account-multiple-outline' },
+  { value: 'Open Play', label: 'Open Play', icon: 'swap-horizontal' },
+] as const;
 
 const FEATURED_COURT_COUNT = 3;
 const DEFAULT_COURT_REGION: Region = {
@@ -169,12 +177,14 @@ function SectionCard({
   children: ReactNode;
 }) {
   return (
-    <View style={[styles.sectionCard, complete && styles.sectionCardComplete]}>
+    <View style={styles.sectionCard}>
       <View style={styles.sectionHeader}>
         <View style={styles.sectionIcon}>
           <MaterialCommunityIcons name={icon} size={19} color={Theme.PRIMARY} />
         </View>
-        <Text style={styles.sectionTitle}>{title}</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>
+          {title}
+        </Text>
         <View
           accessible
           accessibilityLabel={`${title}: ${complete ? 'Complete' : optional ? 'Optional' : 'Required'}`}
@@ -182,9 +192,7 @@ function SectionCard({
           style={styles.sectionStatus}
         >
           {complete ? (
-            <View style={styles.completionBadge}>
-              <MaterialCommunityIcons name="check" size={20} color={Theme.PRIMARY} />
-            </View>
+            <MaterialCommunityIcons name="check-circle" size={21} color={Theme.PRIMARY} />
           ) : (
             <Text style={styles.requirementLabel}>{optional ? 'Optional' : 'Required'}</Text>
           )}
@@ -195,17 +203,72 @@ function SectionCard({
   );
 }
 
+function Choices<T extends string>({
+  options,
+  value,
+  onSelect,
+}: {
+  options: readonly {
+    value: T;
+    label: string;
+    icon?: ComponentProps<typeof MaterialCommunityIcons>['name'];
+  }[];
+  value: T | null;
+  onSelect: (next: T) => void;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const columns = options.length === 3 ? 3 : 2;
+  const stack = width > 0 && width / fontScale < (columns === 3 ? 270 : 242);
+  return (
+    <View
+      style={styles.choices}
+      accessibilityRole="radiogroup"
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    >
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityLabel={option.label}
+            accessibilityState={{ checked: active }}
+            onPress={() => onSelect(option.value)}
+            style={({ pressed }) => [
+              styles.choice,
+              { flexBasis: stack ? '100%' : columns === 3 ? '30%' : '46%' },
+              !stack && option.icon && styles.iconChoice,
+              active && styles.activeChoice,
+              pressed && styles.pressed,
+            ]}
+          >
+            {option.icon && (
+              <MaterialCommunityIcons
+                name={option.icon}
+                size={22}
+                color={active ? Theme.SURFACE : Theme.PRIMARY}
+              />
+            )}
+            <Text style={[styles.choiceLabel, active && styles.activeChoiceLabel]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function PlayerStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
-    <View style={styles.stepperRow}>
-      <View>
-        <Text style={styles.fieldLabel}>Players needed</Text>
-        <Text style={styles.helperText}>How many more players can join?</Text>
-      </View>
+    <View>
+      <Text style={styles.fieldLabel}>Players needed</Text>
       <View style={styles.stepper}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Remove one player"
+          accessibilityState={{ disabled: value <= 1 }}
           disabled={value <= 1}
           onPress={() => onChange(Math.max(1, value - 1))}
           style={({ pressed }) => [
@@ -214,14 +277,15 @@ function PlayerStepper({ value, onChange }: { value: number; onChange: (value: n
             pressed && styles.pressed,
           ]}
         >
-          <MaterialCommunityIcons name="minus" size={20} color={Theme.TEXT} />
+          <MaterialCommunityIcons name="minus" size={22} color={Theme.PRIMARY} />
         </Pressable>
         <Text accessibilityLiveRegion="polite" style={styles.stepperValue}>
-          {value}
+          {value} {value === 1 ? 'open spot' : 'open spots'}
         </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add one player"
+          accessibilityState={{ disabled: value >= 8 }}
           disabled={value >= 8}
           onPress={() => onChange(Math.min(8, value + 1))}
           style={({ pressed }) => [
@@ -230,14 +294,14 @@ function PlayerStepper({ value, onChange }: { value: number; onChange: (value: n
             pressed && styles.pressed,
           ]}
         >
-          <MaterialCommunityIcons name="plus" size={20} color={Theme.TEXT} />
+          <MaterialCommunityIcons name="plus" size={22} color={Theme.PRIMARY} />
         </Pressable>
       </View>
     </View>
   );
 }
 
-function PreviewMatchCard({ form }: { form: CreateMatchForm }) {
+function PreviewMatchCard({ form, rating }: { form: CreateMatchForm; rating: Rating | null }) {
   const user = authService.getCurrentUser();
   const startsAt = combineMatchDateAndTime(form.matchDate, form.matchTime);
   const badgeDate = startsAt ?? form.matchDate;
@@ -253,6 +317,7 @@ function PreviewMatchCard({ form }: { form: CreateMatchForm }) {
         skillLevel: form.skillLevel,
         playersNeeded: form.playersNeeded,
         userId: user?.uid ?? '',
+        ...(user && rating && { ratings: { [user.uid]: { ...rating, name: 'You' } } }),
         matchCourtLocation: { name: form.location?.name || 'Choose a court or location' },
       }}
       dateTimeLabel={
@@ -546,6 +611,8 @@ export function CreateMatch() {
   const insets = useSafeAreaInsets();
   const courtMapRef = useRef<MapView>(null);
   const [form, setForm] = useState<CreateMatchForm>(INITIAL_FORM);
+  const hostRating = useMatchRating(form.sport);
+  const rating = hostRating.saved ?? hostRating.draft ?? null;
   const [dateModalVisible, setDateModalVisible] = useState(false);
   const [timeModalVisible, setTimeModalVisible] = useState(false);
   const [locationModalVisible, setLocationModalVisible] = useState(false);
@@ -663,22 +730,18 @@ export function CreateMatch() {
     [form.matchDate, form.matchTime],
   );
   const isFutureMatch = Boolean(startsAt && startsAt.getTime() > Date.now());
+  const detailsComplete = Boolean(
+    form.skillLevel && form.gameType && form.playersNeeded >= 1 && form.playersNeeded <= 8,
+  );
   const isComplete = Boolean(
     form.sport &&
     form.location &&
     startsAt &&
     isFutureMatch &&
-    form.skillLevel &&
-    form.gameType &&
-    form.playersNeeded >= 1,
+    detailsComplete &&
+    !hostRating.invalid &&
+    !!hostRating.profile.data,
   );
-
-  const dateTimeLabel = useMemo(() => {
-    if (!form.dateLabel && !form.timeLabel) return null;
-    if (!form.dateLabel) return form.timeLabel;
-    if (!form.timeLabel) return form.dateLabel;
-    return `${form.dateLabel} at ${form.timeLabel}`;
-  }, [form.dateLabel, form.timeLabel]);
 
   const updateForm = <Key extends keyof CreateMatchForm>(key: Key, value: CreateMatchForm[Key]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -734,14 +797,6 @@ export function CreateMatch() {
     fitMappedCourts(true);
   }, [draftCourtLocation, fitMappedCourts, locationModalVisible]);
 
-  const selectSport = (sport: Sport) => {
-    setForm((current) => ({
-      ...current,
-      sport,
-      gameType: current.sport === sport ? current.gameType : null,
-    }));
-  };
-
   const handleCreateMatch = async () => {
     if (
       !isComplete ||
@@ -762,6 +817,7 @@ export function CreateMatch() {
         skillLevel: form.skillLevel,
         gameType: form.gameType,
         playersNeeded: form.playersNeeded,
+        ...(hostRating.draft && { rating: hostRating.draft }),
         note: form.note,
         matchName: form.matchName,
       });
@@ -769,10 +825,19 @@ export function CreateMatch() {
       void queryClient.invalidateQueries({ queryKey: ['upcomingMatch'] });
       void queryClient.invalidateQueries({ queryKey: ['myMatches'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboardDiscovery'] });
+      for (const key of ['loadInitialUser', 'profile']) {
+        void queryClient.invalidateQueries({ queryKey: [key, hostRating.userId] });
+      }
       if (navigation.canGoBack()) navigation.goBack();
       else navigation.navigate('Home');
-      showToast('Match created', 'Nearby players can now find your match.');
+      showToast(
+        'Match created',
+        hostRating.draft
+          ? 'Your rating was saved to your profile.'
+          : 'Nearby players can now find your match.',
+      );
     } catch (error) {
+      void hostRating.profile.refetch();
       SwingError.showAlert(error);
     } finally {
       setIsSubmitting(false);
@@ -812,23 +877,11 @@ export function CreateMatch() {
           </View>
 
           <SectionCard title="Sport" icon="tennis-ball-outline" complete={Boolean(form.sport)}>
-            <View style={styles.chipRow}>
-              <SelectableChip
-                label="Tennis"
-                icon="tennis"
-                selected={form.sport === 'tennis'}
-                onPress={() => selectSport('tennis')}
-              />
-              <SelectableChip
-                label="Pickleball"
-                icon="table-tennis"
-                selected={form.sport === 'pickleball'}
-                onPress={() => selectSport('pickleball')}
-              />
-            </View>
-            {!form.sport ? (
-              <Text style={styles.validationText}>Choose a sport to continue.</Text>
-            ) : null}
+            <Choices
+              options={SPORTS}
+              value={form.sport}
+              onSelect={(sport) => updateForm('sport', sport)}
+            />
           </SectionCard>
 
           <SectionCard title="Location" icon="map-marker-outline" complete={Boolean(form.location)}>
@@ -836,7 +889,11 @@ export function CreateMatch() {
               accessibilityRole="button"
               accessibilityLabel="Select court or location"
               onPress={openLocationModal}
-              style={({ pressed }) => [styles.locationCard, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.locationCard,
+                form.location && styles.selectorSelected,
+                pressed && styles.pressed,
+              ]}
             >
               <View style={styles.locationIcon}>
                 <MaterialCommunityIcons name="map-search-outline" size={23} color={Theme.PRIMARY} />
@@ -853,9 +910,6 @@ export function CreateMatch() {
               </View>
               <MaterialCommunityIcons name="chevron-right" size={24} color={Theme.SUB_TEXT_COLOR} />
             </Pressable>
-            {!form.location ? (
-              <Text style={styles.validationText}>Select where you want to play.</Text>
-            ) : null}
           </SectionCard>
 
           <SectionCard
@@ -863,113 +917,110 @@ export function CreateMatch() {
             icon="calendar-clock-outline"
             complete={Boolean(form.matchDate && form.matchTime && isFutureMatch)}
           >
-            <Text style={styles.fieldLabel}>Date</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={form.matchDate ? `Change date, ${form.dateLabel}` : 'Pick date'}
-              onPress={() => setDateModalVisible(true)}
-              style={({ pressed }) => [
-                styles.timeSelector,
-                form.matchDate && styles.timeSelectorSelected,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={styles.locationIcon}>
-                <MaterialCommunityIcons name="calendar-outline" size={23} color={Theme.PRIMARY} />
-              </View>
-              <View style={styles.locationCopy}>
-                <Text style={[styles.timeSelectorValue, !form.matchDate && styles.placeholderText]}>
-                  {form.dateLabel ?? 'Pick Date'}
-                </Text>
-                <Text style={styles.helperText}>
-                  {form.matchDate ? 'Tap to change the match date' : 'Choose a date for your match'}
-                </Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={24} color={Theme.SUB_TEXT_COLOR} />
-            </Pressable>
-            <Text style={[styles.fieldLabel, styles.subField]}>Time</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={form.matchTime ? `Change time, ${form.timeLabel}` : 'Select time'}
-              onPress={() => setTimeModalVisible(true)}
-              style={({ pressed }) => [
-                styles.timeSelector,
-                form.matchTime && styles.timeSelectorSelected,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={styles.locationIcon}>
-                <MaterialCommunityIcons name="clock-outline" size={23} color={Theme.PRIMARY} />
-              </View>
-              <View style={styles.locationCopy}>
-                <Text style={[styles.timeSelectorValue, !form.matchTime && styles.placeholderText]}>
-                  {form.timeLabel ?? 'Select a specific time'}
-                </Text>
-                <Text style={styles.helperText}>
-                  {form.matchTime
-                    ? 'Tap to change the start time'
-                    : 'Choose the exact match start time'}
-                </Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={24} color={Theme.SUB_TEXT_COLOR} />
-            </Pressable>
-            {dateTimeLabel ? (
-              <View style={styles.selectedDateTime}>
-                <MaterialCommunityIcons name="check-circle" size={18} color={Theme.PRIMARY} />
-                <Text style={styles.selectedDateTimeText}>{dateTimeLabel}</Text>
-              </View>
-            ) : null}
-            {!form.matchDate || !form.matchTime ? (
-              <Text style={styles.validationText}>Choose both a date and time.</Text>
-            ) : !isFutureMatch ? (
-              <Text style={[styles.validationText, styles.errorText]}>
-                Choose a start time in the future.
-              </Text>
-            ) : null}
+            <View style={styles.selectorList}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={form.matchDate ? `Change date, ${form.dateLabel}` : 'Pick date'}
+                onPress={() => setDateModalVisible(true)}
+                style={({ pressed }) => [
+                  styles.locationCard,
+                  form.matchDate && styles.selectorSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="calendar-outline" size={22} color={Theme.PRIMARY} />
+                <Text style={styles.selectorText}>{form.dateLabel ?? 'Choose date'}</Text>
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={22}
+                  color={Theme.SUB_TEXT_COLOR}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  form.matchTime ? `Change time, ${form.timeLabel}` : 'Select time'
+                }
+                onPress={() => setTimeModalVisible(true)}
+                style={({ pressed }) => [
+                  styles.locationCard,
+                  form.matchTime && styles.selectorSelected,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="clock-outline" size={22} color={Theme.PRIMARY} />
+                <Text style={styles.selectorText}>{form.timeLabel ?? 'Choose time'}</Text>
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={22}
+                  color={Theme.SUB_TEXT_COLOR}
+                />
+              </Pressable>
+              {startsAt && !isFutureMatch && (
+                <Text style={styles.errorText}>Choose a start time in the future.</Text>
+              )}
+            </View>
           </SectionCard>
 
-          <SectionCard
-            title="Match details"
-            icon="tune-variant"
-            complete={Boolean(form.skillLevel && form.gameType && form.playersNeeded >= 1)}
-          >
+          <SectionCard title="Match details" icon="tune-variant" complete={detailsComplete}>
             <Text style={styles.fieldLabel}>Skill level</Text>
-            <View style={styles.chipRow}>
-              {SKILL_LEVELS.map(({ value, label }) => (
-                <SelectableChip
-                  key={value}
-                  label={label}
-                  selected={form.skillLevel === value}
-                  onPress={() => updateForm('skillLevel', value)}
-                />
-              ))}
-            </View>
-
-            <Text style={[styles.fieldLabel, styles.subField]}>Game type</Text>
-            {form.sport ? (
-              <View style={styles.chipRow}>
-                {GAME_TYPES[form.sport].map((gameType) => (
-                  <SelectableChip
-                    key={gameType}
-                    label={gameType}
-                    selected={form.gameType === gameType}
-                    onPress={() => updateForm('gameType', gameType)}
-                  />
-                ))}
-              </View>
-            ) : (
-              <Text style={styles.helperText}>Choose a sport to see game types.</Text>
-            )}
-            {form.sport && !form.gameType ? (
-              <Text style={styles.validationText}>Choose a game type.</Text>
-            ) : null}
-
+            <Choices
+              options={SKILL_LEVELS}
+              value={form.skillLevel}
+              onSelect={(skill) => updateForm('skillLevel', skill)}
+            />
+            <View style={styles.divider} />
+            <Text style={styles.fieldLabel}>Game type</Text>
+            <Choices
+              options={GAME_TYPES}
+              value={form.gameType}
+              onSelect={(game) => updateForm('gameType', game)}
+            />
+            <Text style={styles.formatHint}>Open Play means either singles or doubles.</Text>
             <View style={styles.divider} />
             <PlayerStepper
               value={form.playersNeeded}
               onChange={(value) => updateForm('playersNeeded', value)}
             />
           </SectionCard>
+
+          {form.sport && (
+            <SectionCard title="Your rating" icon="chart-line" optional complete={!!rating}>
+              {hostRating.saved ? (
+                <View style={styles.savedRating}>
+                  <Text style={styles.ratingValue}>{formatRating(hostRating.saved)}</Text>
+                  <Text style={styles.ratingHint}>
+                    Your profile rating will appear on this match.
+                  </Text>
+                </View>
+              ) : hostRating.profile.isLoading ? (
+                <Text style={styles.ratingHint}>Checking your profile…</Text>
+              ) : !hostRating.profile.data ? (
+                <View style={styles.selectorList}>
+                  <Text style={styles.errorText}>Couldn’t load your profile.</Text>
+                  <Button mode="outlined" onPress={() => void hostRating.profile.refetch()}>
+                    Try again
+                  </Button>
+                </View>
+              ) : (
+                <View style={styles.selectorList}>
+                  <Text style={styles.ratingHint}>
+                    When you post, we’ll save this rating to your profile and show it on the match.
+                    You can leave it blank.
+                  </Text>
+                  {form.sport === 'tennis' && (
+                    <TennisRatingSlider value={hostRating.tennis} onChange={hostRating.setTennis} />
+                  )}
+                  <RatingField
+                    system={hostRating.system}
+                    value={hostRating.text}
+                    onChangeText={hostRating.setText}
+                    invalid={hostRating.invalid}
+                  />
+                </View>
+              )}
+            </SectionCard>
+          )}
 
           <SectionCard
             title="Name your match"
@@ -978,11 +1029,11 @@ export function CreateMatch() {
             complete={form.matchName.trim().length > 0}
           >
             <TextInput
-              accessibilityLabel="Optional match note"
+              accessibilityLabel="Optional match name"
               multiline
               maxLength={25}
               onChangeText={(name) => updateForm('matchName', name)}
-              placeholder="Example: Casual doubles"
+              placeholder="Saturday doubles"
               placeholderTextColor="#9CA3AF"
               style={styles.matchNameInput}
               textAlignVertical="top"
@@ -1013,10 +1064,7 @@ export function CreateMatch() {
 
           <View style={styles.previewSection}>
             <Text style={styles.previewSectionTitle}>Match preview</Text>
-            <Text style={styles.previewSectionSubtitle}>
-              Your match will appear like this in Upcoming Match.
-            </Text>
-            <PreviewMatchCard form={form} />
+            <PreviewMatchCard form={form} rating={rating} />
           </View>
         </ScrollView>
 
@@ -1036,7 +1084,13 @@ export function CreateMatch() {
             Post Match
           </Button>
           {!isComplete ? (
-            <Text style={styles.footerHint}>Complete the required fields to post.</Text>
+            <Text style={styles.footerHint}>
+              {hostRating.invalid
+                ? 'Correct your rating or leave it blank.'
+                : form.sport && hostRating.profile.isError && !hostRating.profile.data
+                  ? 'Retry loading your profile under Your rating.'
+                  : 'Complete the required fields to post.'}
+            </Text>
           ) : null}
         </View>
       </KeyboardAvoidingView>
@@ -1432,48 +1486,58 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: CARD_BORDER,
-    shadowColor: Theme.PRIMARY,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.09,
-    shadowRadius: 12,
-    elevation: 3,
+    padding: 16,
+    gap: 14,
   },
-  sectionCardComplete: { borderColor: Theme.PRIMARY },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: Theme.PRIMARY,
-    borderTopLeftRadius: 19,
-    borderTopRightRadius: 19,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.PRIMARY,
   },
-  sectionBody: { padding: 16 },
-  sectionStatus: { minWidth: 54, minHeight: 28, alignItems: 'flex-end', justifyContent: 'center' },
-  completionBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Theme.SURFACE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  sectionBody: { minWidth: 0 },
+  sectionStatus: { maxWidth: '35%', alignItems: 'flex-end', justifyContent: 'center' },
   sectionIcon: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: PRIMARY_TINT,
   },
-  sectionTitle: { flex: 1, color: Theme.SURFACE, fontSize: 18, fontWeight: '700' },
-  requirementLabel: { color: Theme.SURFACE, fontSize: 12, fontWeight: '700' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
-  fieldLabel: { color: Theme.TEXT, fontSize: 15, fontWeight: '700', marginBottom: 9 },
-  subField: { marginTop: 18 },
+  sectionTitle: { flex: 1, color: Theme.PRIMARY, fontSize: 18, fontWeight: '700' },
+  requirementLabel: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, fontWeight: '500' },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 5,
+    borderWidth: 1,
+    borderRadius: 14,
+    borderColor: CARD_BORDER,
+  },
+  iconChoice: { flexDirection: 'column' },
+  choiceLabel: {
+    color: Theme.PRIMARY,
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+    maxWidth: '100%',
+    flexShrink: 1,
+  },
+  activeChoice: { backgroundColor: Theme.PRIMARY, borderColor: Theme.PRIMARY },
+  activeChoiceLabel: { color: Theme.SURFACE, fontWeight: '700' },
+  fieldLabel: { color: Theme.PRIMARY, fontSize: 15, fontWeight: '700', marginBottom: 10 },
+  formatHint: { color: Theme.SUB_TEXT_COLOR, fontSize: 13, lineHeight: 18, marginTop: 8 },
+  savedRating: { backgroundColor: PRIMARY_TINT, borderRadius: 14, padding: 14, gap: 4 },
+  ratingValue: { color: Theme.PRIMARY, fontSize: 18, fontWeight: '800' },
+  ratingHint: { color: Theme.SUB_TEXT_COLOR, fontSize: 14, lineHeight: 20 },
   nearbyCourtSubtext: {
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 12,
@@ -1481,17 +1545,19 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   helperText: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, lineHeight: 18 },
-  validationText: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, lineHeight: 17, marginTop: 9 },
+  selectorList: { gap: 12 },
+  selectorText: { flex: 1, color: Theme.PRIMARY, fontSize: 15, fontWeight: '600' },
   locationCard: {
-    minHeight: 74,
+    minHeight: 52,
     borderWidth: 1,
-    borderColor: Theme.SECONDARY,
+    borderColor: CARD_BORDER,
     borderRadius: 14,
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
   },
+  selectorSelected: { backgroundColor: PRIMARY_TINT },
   locationIcon: {
     width: 42,
     height: 42,
@@ -1503,61 +1569,40 @@ const styles = StyleSheet.create({
   locationCopy: { flex: 1, gap: 3 },
   locationTitle: { color: Theme.TEXT, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   placeholderText: { color: Theme.SUB_TEXT_COLOR, fontWeight: '600', fontSize: 15 },
-  selectedDateTime: {
-    alignSelf: 'flex-start',
+  errorText: { color: ERROR, fontSize: 14, lineHeight: 20 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: DIVIDER, marginVertical: 18 },
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    marginTop: 14,
-    borderRadius: 10,
+    padding: 5,
+    gap: 6,
+    borderRadius: 16,
     backgroundColor: PRIMARY_TINT,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
   },
-  selectedDateTimeText: { color: Theme.PRIMARY, fontSize: 13, fontWeight: '700' },
-  timeSelector: {
-    minHeight: 74,
-    borderWidth: 1,
-    borderColor: Theme.SECONDARY,
-    borderRadius: 14,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
-  timeSelectorSelected: { borderColor: Theme.PRIMARY, backgroundColor: PRIMARY_TINT },
-  timeSelectorValue: { color: Theme.TEXT, fontSize: 16, lineHeight: 25, fontWeight: '800' },
-  errorText: { color: ERROR },
-  divider: { height: 1, backgroundColor: DIVIDER, marginVertical: 18 },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   stepperButton: {
-    width: 38,
-    height: 38,
+    width: 46,
+    height: 46,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: Theme.SECONDARY,
+    borderColor: CARD_BORDER,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Theme.SURFACE,
   },
   stepperButtonDisabled: { opacity: 0.35 },
   stepperValue: {
-    minWidth: 24,
+    flex: 1,
+    minWidth: 0,
     textAlign: 'center',
-    color: Theme.TEXT,
-    fontSize: 18,
-    fontWeight: '800',
+    color: Theme.PRIMARY,
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   noteInput: {
     minHeight: 112,
     borderWidth: 1,
-    borderColor: Theme.SECONDARY,
+    borderColor: CARD_BORDER,
     borderRadius: 14,
     paddingHorizontal: 13,
     paddingVertical: 12,
@@ -1569,7 +1614,7 @@ const styles = StyleSheet.create({
   matchNameInput: {
     minHeight: 50,
     borderWidth: 1,
-    borderColor: Theme.SECONDARY,
+    borderColor: CARD_BORDER,
     borderRadius: 14,
     paddingHorizontal: 13,
     paddingVertical: 12,
@@ -1584,14 +1629,8 @@ const styles = StyleSheet.create({
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 12,
   },
-  previewSection: { marginTop: 4 },
+  previewSection: { marginTop: 4, gap: 12 },
   previewSectionTitle: { color: Theme.PRIMARY, fontSize: 20, fontWeight: '700' },
-  previewSectionSubtitle: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 13,
-    marginTop: 3,
-    marginBottom: 11,
-  },
   footer: {
     backgroundColor: Theme.SURFACE,
     borderTopWidth: 1,
@@ -1602,7 +1641,7 @@ const styles = StyleSheet.create({
   },
   postButton: { borderRadius: 16 },
   postButtonDisabled: { backgroundColor: Theme.SECONDARY },
-  postButtonContent: { height: 52 },
+  postButtonContent: { minHeight: 52 },
   postButtonLabel: { fontSize: 16, fontWeight: '800' },
   footerHint: {
     color: Theme.SUB_TEXT_COLOR,

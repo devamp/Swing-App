@@ -17,7 +17,10 @@ export type SignUpCredentials = {
 export type User = {
   username: string;
   email: string;
-  onboardingPreferences: OnboardingMatchPreferencesParams;
+  onboardingPreferences: Omit<
+    import('./navigation/screens/onboarding/OnboardingFlowTypes').OnboardingMatchPreferencesParams,
+    'searchCriteria'
+  >;
   profile: PlayerProfile;
   isClaimed: boolean;
   createdAt: any;

@@ -48,11 +48,6 @@ export default function FilterSheet({
       <Text style={{ color: colors.secondary }}>
         Courts without a listed sport appear under Both sports.
       </Text>
-      <Text style={[styles.label, { color: colors.text }]}>Distance from search center</Text>
-      {options(
-        'radius',
-        [5, 10, 25, 50].map((value) => ({ value, label: `${value} mi` })),
-      )}
       <Text style={[styles.label, { color: colors.text }]}>Skill level · games</Text>
       {options('skill', [
         { value: 'any', label: 'Any level' },

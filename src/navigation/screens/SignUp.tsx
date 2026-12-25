@@ -8,7 +8,8 @@ import Theme from '../../theme';
 import { authService } from '../../services/authService';
 import type { SignUpCredentials } from '../../types';
 import { useMutation } from '@tanstack/react-query';
-import { SwingError } from '../../services/errorService';
+import { isValidPreferences } from './onboarding/onboardingPreferences';
+import { SwingBadRequestError, SwingError } from '../../services/errorService';
 import { OnboardingMatchPreferencesParams } from './onboarding/OnboardingFlowTypes';
 
 type SignUpProps = StaticScreenProps<OnboardingMatchPreferencesParams>;
@@ -58,10 +59,12 @@ export function SignUp({ route }: SignUpProps) {
 
   const { mutate: signUp, isPending: isSigningUp } = useMutation({
     mutationFn: (credentials: SignUpCredentials) => {
-      const userPreferences = {
-        ...params,
-      };
-      return authService.signUp(credentials, userPreferences);
+      if (!isValidPreferences(params)) {
+        throw new SwingBadRequestError(
+          'Go back and check your search preferences before signing up.',
+        );
+      }
+      return authService.signUp(credentials, params);
     },
     onSuccess: (createdUser) => {
       navigation.reset({ index: 0, routes: [{ name: 'Home' }] });

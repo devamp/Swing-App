@@ -1,3 +1,4 @@
+import { MatchRatings, ratingsAccessibilitySuffix } from './MatchRatings';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { FoundMatch } from '../services/matchService/types';
@@ -13,8 +14,9 @@ type MatchCardProps = {
 // Only the displayed fields are required, so drafts can share the exact same card.
 type UpcomingMatchCardData = Pick<
   FoundMatch,
-  'matchName' | 'playersNeeded' | 'skillLevel' | 'userId'
+  'matchName' | 'playersNeeded' | 'skillLevel' | 'userId' | 'ratings'
 > & {
+  members?: string[];
   sport: FoundMatch['sport'] | null;
   gameType: string | null;
   startsAt: { toDate: () => Date } | null;
@@ -86,7 +88,7 @@ export function UpcomingMatchCard({
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${onPress ? 'View upcoming match' : 'Match preview'} ${match.matchName}, ${sportLabel}, ${dateTime}, ${formatSkillLevel(match.skillLevel)}, ${match.matchCourtLocation.name}, ${hostId === userId ? 'hosting, ' : ''}${playersNeededLabel}`}
+      accessibilityLabel={`${onPress ? 'View upcoming match' : 'Match preview'} ${match.matchName}, ${sportLabel}, ${dateTime}, ${formatSkillLevel(match.skillLevel)}, ${match.matchCourtLocation.name}, ${hostId === userId ? 'hosting, ' : ''}${playersNeededLabel}${ratingsAccessibilitySuffix(match)}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.upcomingMatchCard, pressed && styles.pressed]}
@@ -130,6 +132,7 @@ export function UpcomingMatchCard({
             {match.matchCourtLocation.name}
           </Text>
         </View>
+        <MatchRatings match={match} />
         <View style={styles.upcomingFooter}>
           <View style={styles.openSpotsBadge}>
             <Text style={styles.openSpotsText}>{playersNeededLabel}</Text>
@@ -157,7 +160,7 @@ export function CompactMatchCard({ match, onPress }: MatchCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View ${sportLabel} ${match.gameType} match at ${match.matchCourtLocation.name}`}
+      accessibilityLabel={`View ${sportLabel} ${match.gameType} match at ${match.matchCourtLocation.name}${ratingsAccessibilitySuffix(match)}`}
       onPress={onPress}
       style={({ pressed }) => [styles.compactCard, pressed && styles.pressed]}
     >
@@ -187,6 +190,7 @@ export function CompactMatchCard({ match, onPress }: MatchCardProps) {
           {typeof distance === 'number' ? ` · ${distance.toFixed(1)} mi` : ''}
         </Text>
       </View>
+      <MatchRatings match={match} />
       <Text style={styles.spotsText}>{spotsLabel}</Text>
     </Pressable>
   );

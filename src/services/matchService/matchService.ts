@@ -6,11 +6,10 @@ import {
   getDocsFromServer,
   onSnapshot,
   serverTimestamp,
-  setDoc,
+  type Transaction,
   Timestamp,
   query,
-  limit,
-  updateDoc,
+  type DocumentReference,
   increment,
   where,
   getDoc,
@@ -19,12 +18,30 @@ import {
   or,
   arrayRemove,
 } from 'firebase/firestore';
-import { CreateMatchParams, DBMatch, FindMatchFilter, FoundMatch } from './types';
+import { CreateMatchParams, DBMatch, FoundMatch } from './types';
+import type { OnboardingMatchPreferencesParams } from '../../navigation/screens/onboarding/OnboardingFlowTypes';
+import { isValidSearchPreferences } from '../../navigation/screens/onboarding/onboardingPreferences';
+import { hasCoordinates, selectNearbyMatches } from './nearbyMatches';
+import type { Sport } from '../../types';
+import { getSportRating, ratingFields, validRating, type SharedRating } from '../ratings';
 import { authService } from '../authService';
 import { SwingBadRequestError, SwingError, SwingNotFoundError } from '../errorService';
 
 const discoverableMatchesQuery = () =>
   query(collection(Database, 'Matches'), where('startsAt', '>=', Timestamp.now()));
+
+// Read only after explicit consent, in the same transaction as membership.
+async function readSharedRating(
+  transaction: Transaction,
+  userRef: DocumentReference,
+  sport: Sport,
+): Promise<SharedRating> {
+  const user = (await transaction.get(userRef)).data();
+  const rating = getSportRating(user?.onboardingPreferences, sport);
+  if (!rating) throw new SwingBadRequestError('Save a rating for this sport before sharing it.');
+  const name = typeof user?.username === 'string' ? user.username.trim() : '';
+  return { ...rating, name: name || 'Player' };
+}
 
 class MatchService {
   async createMatch(createMatchParams: CreateMatchParams): Promise<string> {
@@ -42,6 +59,20 @@ class MatchService {
       if (startsAt.getTime() <= Date.now()) {
         throw new SwingBadRequestError('Choose a match start time in the future.');
       }
+
+      if (sport !== 'tennis' && sport !== 'pickleball')
+        throw new SwingBadRequestError('Choose tennis or pickleball.');
+      if (!['any', 'beginner', 'intermediate', 'advanced'].includes(skillLevel))
+        throw new SwingBadRequestError('Choose a valid skill level.');
+      if (!['Singles', 'Doubles', 'Open Play'].includes(gameType))
+        throw new SwingBadRequestError('Choose Singles, Doubles or Open Play.');
+
+      if (!Number.isInteger(playersNeeded) || playersNeeded < 1 || playersNeeded > 8)
+        throw new SwingBadRequestError('Choose between 1 and 8 open spots.');
+
+      const submitted = createMatchParams.rating;
+      if (submitted !== undefined && (!submitted || !validRating(submitted, sport)))
+        throw new SwingBadRequestError('Enter a valid rating for this sport.');
 
       // Create match
       const matchRef = doc(collection(Database, 'Matches'));
@@ -63,12 +94,43 @@ class MatchService {
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(matchRef, newMatchDetails);
-
-      // Update user record
       const userRef = doc(Database, 'Users', uid);
-      await updateDoc(userRef, {
-        'profile.matchActivity.hosted': increment(1),
+      await runTransaction(Database, async (transaction) => {
+        const profile = (await transaction.get(userRef)).data();
+        if (!profile) throw new SwingBadRequestError('Your profile could not be found.');
+        const saved = getSportRating(profile.onboardingPreferences, sport);
+        if (
+          saved &&
+          submitted &&
+          (saved.system !== submitted.system || saved.value !== submitted.value)
+        ) {
+          throw new SwingBadRequestError(
+            'Your profile rating changed. Refresh before creating the match.',
+          );
+        }
+
+        const rating = saved ?? submitted;
+        const name = typeof profile.username === 'string' ? profile.username.trim() : '';
+        transaction.set(matchRef, {
+          ...newMatchDetails,
+          ...(rating && {
+            ratings: {
+              [uid]: {
+                system: rating.system,
+                value: rating.value,
+                name: name || displayName || 'Player',
+              },
+            },
+          }),
+        });
+        transaction.update(userRef, {
+          'profile.matchActivity.hosted': increment(1),
+          ...(!saved &&
+            submitted && {
+              [`onboardingPreferences.${ratingFields[submitted.system]}`]: submitted.value,
+              updatedAt: serverTimestamp(),
+            }),
+        });
       });
       return matchRef.id;
     } catch (error) {
@@ -125,7 +187,7 @@ class MatchService {
   }
 
   async getDiscoverableMatches(): Promise<FoundMatch[]> {
-    // Filter geographically before limiting the Dashboard preview. A fixed first page
+    // Sort by distance before limiting the Dashboard preview. A fixed first page
     // can otherwise report no results while nearby matches exist on later pages.
     const snapshot = await getDocsFromServer(discoverableMatchesQuery());
     return snapshot.docs.map((document) => ({
@@ -155,76 +217,32 @@ class MatchService {
     }
   }
 
-  // Find all matches that match a certain criteria
-  async findMatches({
-    filter,
-    size = 3,
-  }: {
-    filter?: Partial<FindMatchFilter>;
-    size?: number;
-  } = {}): Promise<FoundMatch[]> {
+  async findOnboardingMatches(params: OnboardingMatchPreferencesParams): Promise<FoundMatch[]> {
     try {
-      const { isOpenMatchesSearch, sport } = filter ?? ({} as Partial<FindMatchFilter>);
-      const collectionRef = collection(Database, 'Matches');
-
-      let querySnapshot;
-      let matchesQuery = query(collectionRef, limit(size));
-
-      // Filter checks
-      if (isOpenMatchesSearch) {
-        const authUser = authService.getCurrentUser();
-        if (!authUser) throw new SwingBadRequestError('Please sign in to continue.');
-
-        matchesQuery = query(collectionRef, limit(size), where('userId', '!=', authUser.uid));
+      if (!isValidSearchPreferences(params) || !hasCoordinates(params.searchCriteria)) {
+        throw new SwingBadRequestError('Check your search preferences and try again.');
       }
 
-      if (sport && sport !== 'Both') {
-        matchesQuery = query(collectionRef, limit(size), where('sport', '==', sport.toLowerCase()));
-      }
+      const { selectedSport, skillLevel, playStyles, searchCriteria } = params;
+      const sport = selectedSport.toLowerCase();
+      const skill = skillLevel.toLowerCase();
+      // Like PlayMap, include games whose hosts welcome players at any level.
+      const candidates = (await this.getDiscoverableMatches()).filter(
+        (match) =>
+          (match.sport === 'tennis' || match.sport === 'pickleball') &&
+          (selectedSport === 'Both' || match.sport === sport) &&
+          (match.skillLevel === 'any' || match.skillLevel === skill) &&
+          (match.gameType === 'Open Play' ||
+            ((match.gameType === 'Singles' || match.gameType === 'Doubles') &&
+              playStyles.includes(match.gameType))),
+      );
 
-      querySnapshot = await getDocs(matchesQuery);
-
-      const matches: FoundMatch[] = [];
-      if (!querySnapshot.empty) {
-        querySnapshot.forEach((doc) => {
-          const {
-            userId,
-            sport,
-            startsAt,
-            skillLevel,
-            gameType,
-            playersNeeded,
-            note,
-            createdAt,
-            updatedAt,
-            matchCourtLocation,
-            matchName,
-            members,
-            hostName,
-          } = doc.data();
-
-          matches.push({
-            id: doc.id,
-            userId,
-            sport,
-            startsAt,
-            skillLevel,
-            gameType,
-            playersNeeded,
-            note,
-            createdAt,
-            updatedAt,
-            matchCourtLocation,
-            matchName,
-            members,
-            hostName,
-          });
-        });
-      }
-
-      return matches;
+      return selectNearbyMatches(
+        candidates,
+        searchCriteria,
+        authService.getCurrentUser()?.uid ?? '',
+      );
     } catch (error) {
-      console.error('Error finding matches: ', error);
       throw SwingError.parse(error);
     }
   }
@@ -263,7 +281,7 @@ class MatchService {
     }
   }
 
-  async joinMatch(userId: string, matchId: string) {
+  async joinMatch(userId: string, matchId: string, shareRating = false) {
     try {
       if (!userId || authService.getCurrentUser()?.uid !== userId)
         throw new SwingBadRequestError('Please sign in before joining a match.');
@@ -278,6 +296,8 @@ class MatchService {
 
         const {
           userId: hostId,
+          sport,
+          ratings,
           startsAt,
           members,
           playersNeeded,
@@ -301,7 +321,15 @@ class MatchService {
         // Create membership and decrement open spot
         const userRef = doc(Database, 'Users', userId);
 
+        const rating =
+          shareRating === true ? await readSharedRating(transaction, userRef, sport) : null;
+
+        const nextRatings = { ...ratings };
+        if (rating) nextRatings[userId] = rating;
+        else delete nextRatings[userId];
+
         transaction.update(matchRef, {
+          ...((rating || ratings?.[userId]) && { ratings: nextRatings }),
           members: arrayUnion(userId),
           playersNeeded: increment(-1),
         });
@@ -317,18 +345,15 @@ class MatchService {
 
   async leaveMatch(userId: string, matchId: string): Promise<void> {
     try {
+      if (!userId || authService.getCurrentUser()?.uid !== userId)
+        throw new SwingBadRequestError('Please sign in before leaving a match.');
       await runTransaction(Database, async (transaction) => {
         const matchRef = doc(Database, 'Matches', matchId);
 
         const dbMatch = await transaction.get(matchRef);
         if (!dbMatch.exists()) throw new SwingNotFoundError('This match is no longer available.');
 
-        const {
-          userId: hostId,
-          startsAt,
-          members,
-          playersNeeded,
-        }: DBMatch = dbMatch.data() as DBMatch;
+        const { startsAt, members, ratings } = dbMatch.data() as DBMatch;
 
         // Pre-checks
         if (startsAt <= Timestamp.now())
@@ -336,11 +361,12 @@ class MatchService {
         if (!members.includes(userId))
           throw new SwingBadRequestError('Cannot leave a match of which you are not a member.');
 
-        // Create membership and decrement open spot
         const userRef = doc(Database, 'Users', userId);
+        const remainingRatings = { ...ratings };
+        delete remainingRatings[userId];
 
-        // Add a spot back to the match and remove membership
         transaction.update(matchRef, {
+          ...(ratings?.[userId] && { ratings: remainingRatings }),
           members: arrayRemove(userId),
           playersNeeded: increment(1),
         });

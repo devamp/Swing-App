@@ -7,13 +7,11 @@ export type Coordinate = { latitude: number; longitude: number };
 export type MapArea = Coordinate & { latitudeDelta: number; longitudeDelta: number };
 export type PlayMapFilters = {
   sport: Sport | 'all';
-  radius: number;
   skill: SkillLevel;
   time: 'any' | 'today' | 'week' | 'evening';
 };
 export const DEFAULT_FILTERS: PlayMapFilters = {
   sport: 'all',
-  radius: 10,
   skill: 'any',
   time: 'any',
 };
@@ -105,8 +103,7 @@ export function selectPlayMapResults(
     if (!coordinate) continue;
     const sports = courtSports(court);
     const distance = distanceMiles(center, coordinate);
-    if (distance > filters.radius || (filters.sport !== 'all' && !sports.includes(filters.sport)))
-      continue;
+    if (filters.sport !== 'all' && !sports.includes(filters.sport)) continue;
     results.push({ id: courtKey(court), kind: 'court', court, coordinate, sports, distance });
   }
   for (const game of games) {
@@ -118,7 +115,6 @@ export function selectPlayMapResults(
     if (filters.skill !== 'any' && game.skillLevel !== 'any' && game.skillLevel !== filters.skill)
       continue;
     const distance = distanceMiles(center, coordinate);
-    if (distance > filters.radius) continue;
     results.push({
       id: `game:${game.id}`,
       kind: 'game',
@@ -131,8 +127,8 @@ export function selectPlayMapResults(
   return results.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
 }
 
-export function areaForRadius(center: Coordinate, radius: number): MapArea {
-  const latitudeDelta = Math.min(140, (radius / 69) * 2.5);
+export function initialMapArea(center: Coordinate): MapArea {
+  const latitudeDelta = 0.36;
   return {
     ...center,
     latitudeDelta,

@@ -1,9 +1,9 @@
+import { MatchRatings } from '../../../components/MatchRatings';
 import type { StaticScreenProps } from '@react-navigation/core';
 import { useNavigation } from '@react-navigation/native';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import * as Linking from 'expo-linking';
-import * as Location from 'expo-location';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
 import { Button, Dialog, Portal } from 'react-native-paper';
@@ -11,12 +11,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Theme from '../../../theme';
 import { getPlayerInitials } from '../../../utils';
 import type { OnboardingMatchedPlayerDetails } from './OnboardingFlowTypes';
-import { OnboardingMatchedPlayersParams } from './OnboardingFoundMatches';
+import type { OnboardingMatchPreferencesParams } from './OnboardingFlowTypes';
+import { getSavedSearchCenter } from '../../../services/matchService/nearbyMatches';
 
 export type OnboardingPlayerDetailsParams = OnboardingMatchedPlayerDetails;
 
 type OnboardingPlayerDetailsProps = StaticScreenProps<
-  OnboardingPlayerDetailsParams & OnboardingMatchedPlayersParams
+  OnboardingPlayerDetailsParams & OnboardingMatchPreferencesParams
 >;
 
 type MapCoordinate = Pick<Region, 'latitude' | 'longitude'>;
@@ -59,7 +60,7 @@ function InfoCard({ icon, label, value }: { icon: IconName; label: string; value
 
 export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps) {
   const navigation = useNavigation();
-  const { id, name, sport, matchDetails } = route.params;
+  const { id, name, sport, matchDetails, ...preferences } = route.params;
   const {
     courtType,
     distance,
@@ -72,9 +73,11 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
     playTime,
     playerStatus,
     skillLevel,
-    members,
   } = matchDetails;
-  const [userLocation, setUserLocation] = useState<MapCoordinate | null>(null);
+  const userLocation =
+    preferences.searchCriteria.type === 'Current'
+      ? getSavedSearchCenter(preferences.searchCriteria)
+      : null;
   const [isInterested, setIsInterested] = useState(false);
   const [isDialogVisible, setIsDialogVisible] = useState(false);
 
@@ -88,45 +91,6 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
   const displayLocation = locationName ?? 'Location shared after joining';
   const displayGameType = gameType ?? (numPlayers <= 2 ? 'Singles' : 'Doubles');
 
-  useEffect(() => {
-    let isMounted = true;
-    let locationSubscription: Location.LocationSubscription | undefined;
-
-    const watchUserLocation = async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-
-      if (status !== 'granted') {
-        return;
-      }
-
-      locationSubscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.Balanced,
-          distanceInterval: 10,
-        },
-        ({ coords }) => {
-          if (isMounted) {
-            setUserLocation({
-              latitude: coords.latitude,
-              longitude: coords.longitude,
-            });
-          }
-        },
-      );
-
-      if (!isMounted) {
-        locationSubscription.remove();
-      }
-    };
-
-    void watchUserLocation();
-
-    return () => {
-      isMounted = false;
-      locationSubscription?.remove();
-    };
-  }, []);
-
   const handleViewLocation = () => {
     const query = encodeURIComponent(`${initialRegion.latitude},${initialRegion.longitude}`);
     void Linking.openURL(`https://maps.apple.com/?q=${query}`);
@@ -137,7 +101,7 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
 
   const handleSignUpClick = () => {
     hideDialog();
-    navigation.navigate('SignUp', route.params);
+    navigation.navigate('SignUp', preferences);
   };
 
   const handleOnInterestedPress = () => showDialog();
@@ -217,7 +181,7 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
             <MapView
               style={styles.map}
               region={visibleRegion}
-              showsUserLocation
+              showsUserLocation={!!userLocation}
               loadingEnabled
               loadingIndicatorColor={Theme.PRIMARY}
             >
@@ -268,13 +232,18 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
                   <Text style={styles.hostBadgeText}>HOST</Text>
                 </View>
               </View>
-              <Text style={styles.playerMeta}>{skillLevel} player</Text>
+              <Text style={styles.playerMeta}>
+                {skillLevel === 'All levels' ? 'Open to all levels' : skillLevel + ' player'}
+              </Text>
             </View>
             <View style={styles.confirmedStatus}>
               <MaterialCommunityIcons name="check-circle" size={16} color={Theme.PRIMARY} />
               <Text style={styles.confirmedStatusText}>{playerStatus ?? 'Confirmed'}</Text>
             </View>
           </View>
+          <MatchRatings
+            match={{ ...matchDetails, sport: sport === 'Tennis' ? 'tennis' : 'pickleball' }}
+          />
         </ScrollView>
 
         <View style={styles.stickyFooter}>

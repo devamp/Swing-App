@@ -1,6 +1,7 @@
-export type SportPreference = 'Tennis' | 'Pickleball' | 'Both';
+import type { DBMatch } from '../../../services/matchService/types';
+import type { ProfileSkillLevel } from '../../../types';
 
-export type SearchRadiusMiles = 5 | 10 | 25;
+export type SportPreference = 'Tennis' | 'Pickleball' | 'Both';
 
 export type SearchCriteria =
   | {
@@ -16,11 +17,11 @@ export type SearchCriteria =
       longitude?: number;
     };
 
-export type SkillLevel = 'Beginner' | 'Casual' | 'Intermediate' | 'Advanced' | 'Competitive';
+export type SkillLevel = ProfileSkillLevel | 'All levels';
 
 export type AvailabilityPreference = 'Morning' | 'Afternoon' | 'Evening' | 'Weekend';
 
-export type PlayStyle = 'Rally' | 'Singles' | 'Doubles' | 'Casual Match' | 'Open Play';
+export type PlayStyle = 'Singles' | 'Doubles';
 
 export type OnboardingSportParams = {
   selectedSport: SportPreference;
@@ -28,26 +29,30 @@ export type OnboardingSportParams = {
 
 export type OnboardingLocationParams = OnboardingSportParams & {
   searchCriteria: SearchCriteria;
-  radiusMiles: SearchRadiusMiles;
 };
 
 export type OnboardingMatchPreferencesParams = OnboardingLocationParams & {
-  skillLevel: SkillLevel;
-  availability: AvailabilityPreference[];
+  skillLevel: ProfileSkillLevel;
+  ustaRating?: number;
+  utrRating?: number;
+  duprRating?: number;
+  availability?: AvailabilityPreference[];
   playStyles: PlayStyle[];
 };
 
 export type MatchDetails = {
   courtType?: 'Indoor' | 'Outdoor';
   distance: string;
-  gameType?: PlayStyle;
+  gameType?: PlayStyle | 'Open Play';
+  userId: string;
+  ratings?: DBMatch['ratings'];
   latitude: number;
   longitude: number;
   numPlayers: number;
   playDate?: string;
   playerStatus?: 'Confirmed' | 'Pending';
   skillLevel: SkillLevel;
-  members?: string[],
+  members?: string[];
   locationName?: string;
   playTime?: string;
 };

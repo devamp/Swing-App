@@ -12,7 +12,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
 import { ActivityIndicator, Button } from 'react-native-paper';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
@@ -26,7 +25,7 @@ import ResultSummary, { resultAccessibilityLabel } from '../../../components/pla
 import { useMapAccessibility, usePlayMapColors } from '../../../hooks/usePlayMapAppearance';
 import { usePlayMapData } from '../../../hooks/usePlayMapData';
 import {
-  areaForRadius,
+  initialMapArea,
   courtCoordinate,
   DEFAULT_FILTERS,
   gameStatus,
@@ -36,10 +35,8 @@ import {
   type PlayMapResult,
 } from '../../../data/playMap';
 import { distanceMiles } from '../../../services/distance';
-import { getSavedSearchCenter } from '../../../services/matchService/nearbyMatches';
-import { userService } from '../../../services/userService';
+import { useSearchCenter } from '../../../hooks/useSearchCenter';
 import type { Place } from '../../../services/playMapService';
-import type { User } from '../../../types';
 import Constants from '../../../constants';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
@@ -53,9 +50,7 @@ export function FindMatches() {
   const data = usePlayMapData();
   const [filters, setFilters] = useState<PlayMapFilters>({ ...DEFAULT_FILTERS });
   const [center, setCenter] = useState<Place>({ ...Constants.PORTLAND_CENTER });
-  const [area, setArea] = useState<MapArea>(() =>
-    areaForRadius(Constants.PORTLAND_CENTER, DEFAULT_FILTERS.radius),
-  );
+  const [area, setArea] = useState<MapArea>(() => initialMapArea(Constants.PORTLAND_CENTER));
   const [pendingArea, setPendingArea] = useState<MapArea | null>(null);
   const [view, setView] = useState<'map' | 'list'>(Platform.OS === 'web' ? 'list' : 'map');
   const [selected, setSelected] = useState<PlayMapResult | null>(null);
@@ -80,19 +75,11 @@ export function FindMatches() {
       mounted.current = false;
     };
   }, []);
-  const { data: user } = useQuery({
-    queryKey: ['loadInitialUser', data.userId],
-    queryFn: () => userService.getUserById(data.userId!),
-    enabled: Boolean(data.userId),
-    staleTime: 5 * 60_000,
-  });
-  const savedCenter = getSavedSearchCenter(
-    (user as User | undefined)?.onboardingPreferences?.searchCriteria,
-  );
+  const { data: savedCenter } = useSearchCenter(data.userId);
   useEffect(() => {
     if (!savedCenter || userMoved.current) return;
     setCenter(savedCenter);
-    setArea(areaForRadius(savedCenter, DEFAULT_FILTERS.radius));
+    setArea(initialMapArea(savedCenter));
   }, [savedCenter?.latitude, savedCenter?.longitude, savedCenter?.label]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -118,7 +105,6 @@ export function FindMatches() {
   const gameCount = results.length - courtCount;
   const filterCount =
     Number(filters.sport !== 'all') +
-    Number(filters.radius !== 10) +
     Number(filters.skill !== 'any') +
     Number(filters.time !== 'any');
   // Keep overlays clear of the floating UIKit bar while the map and list
@@ -130,7 +116,7 @@ export function FindMatches() {
     locationRequest.current++;
     userMoved.current = true;
     setCenter(place);
-    setArea(areaForRadius(place, filters.radius));
+    setArea(initialMapArea(place));
     setPendingArea(null);
     setSelected(null);
     setLocationVisible(false);
@@ -139,19 +125,13 @@ export function FindMatches() {
     setFilters(next);
     setSelected(null);
     setGroup([]);
-    if (next.radius !== filters.radius) {
-      setArea(areaForRadius(center, next.radius));
-      setPendingArea(null);
-    }
   };
   const onMapMove = useCallback(
     (next: MapArea) => {
       camera.current = next;
-      setPendingArea(
-        distanceMiles(center, next) > Math.max(0.05, filters.radius * 0.025) ? next : null,
-      );
+      setPendingArea(distanceMiles(center, next) > 0.25 ? next : null);
     },
-    [center, filters.radius],
+    [center],
   );
   const selectResult = (item: PlayMapResult) => {
     setSelected(item);
@@ -388,9 +368,6 @@ export function FindMatches() {
                     {gameCount} {gameCount === 1 ? 'game' : 'games'}
                   </Text>
                 </View>
-                <Text style={[styles.small, { color: colors.secondary }]}>
-                  {filters.radius} mi radius
-                </Text>
               </View>
             </GlassSurface>
             {pendingArea && view === 'map' ? (
@@ -458,9 +435,7 @@ export function FindMatches() {
                     ? 'Results are unavailable'
                     : 'No courts or games here yet'}
                 </Text>
-                <Text style={{ color: colors.secondary }}>
-                  Try another area, clear filters, or search farther away.
-                </Text>
+                <Text style={{ color: colors.secondary }}>Try clearing your filters.</Text>
                 <View style={styles.emptyActions}>
                   <Button
                     compact
@@ -468,17 +443,6 @@ export function FindMatches() {
                     onPress={() => changeFilters({ ...DEFAULT_FILTERS })}
                   >
                     Clear filters
-                  </Button>
-                  <Button
-                    compact
-                    textColor={colors.accent}
-                    onPress={() =>
-                      filters.radius < 50
-                        ? changeFilters({ ...filters, radius: filters.radius < 25 ? 25 : 50 })
-                        : setLocationVisible(true)
-                    }
-                  >
-                    {filters.radius < 50 ? 'Expand area' : 'Change area'}
                   </Button>
                 </View>
               </View>

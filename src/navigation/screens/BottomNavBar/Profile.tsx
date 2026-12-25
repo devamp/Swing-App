@@ -90,8 +90,8 @@ function getLegacySports(preferences?: OnboardingMatchPreferencesParams) {
 }
 
 function getLegacyGameType(preferences?: OnboardingMatchPreferencesParams): PreferredGameType {
-  const singles = preferences?.playStyles.includes('Singles');
-  const doubles = preferences?.playStyles.includes('Doubles');
+  const singles = preferences?.playStyles?.includes('Singles');
+  const doubles = preferences?.playStyles?.includes('Doubles');
   if (singles && doubles) return 'Both';
   if (doubles) return 'Doubles';
   return 'Singles';
@@ -99,7 +99,7 @@ function getLegacyGameType(preferences?: OnboardingMatchPreferencesParams): Pref
 
 function getInitialForm(user: UserDocument, authDisplayName?: string | null): EditForm {
   const legacyLocation =
-    user.onboardingPreferences?.searchCriteria.type === 'Manual'
+    user.onboardingPreferences?.searchCriteria?.type === 'Manual'
       ? user.onboardingPreferences.searchCriteria.label
       : '';
 
@@ -664,6 +664,24 @@ export function Profile() {
                 label="Game Type"
                 value={initialForm.preferredGameType || 'Not set'}
               />
+              {typeof user.onboardingPreferences?.ustaRating === 'number' && (
+                <PreferenceItem
+                  label="USTA (NTRP)"
+                  value={user.onboardingPreferences.ustaRating.toFixed(1)}
+                />
+              )}
+              {typeof user.onboardingPreferences?.utrRating === 'number' && (
+                <PreferenceItem
+                  label="UTR"
+                  value={user.onboardingPreferences.utrRating.toFixed(2)}
+                />
+              )}
+              {typeof user.onboardingPreferences?.duprRating === 'number' && (
+                <PreferenceItem
+                  label="DUPR"
+                  value={user.onboardingPreferences.duprRating.toFixed(3)}
+                />
+              )}
               <PreferenceItem label="Play Style" value={initialForm.playStyle || 'Not set'} />
               <PreferenceItem
                 label="Availability"

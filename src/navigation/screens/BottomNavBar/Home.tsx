@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import * as Location from 'expo-location';
 import {
-  getSavedSearchCenter,
   selectNearbyMatches,
   type SearchCenter,
 } from '../../../services/matchService/nearbyMatches';
@@ -24,6 +23,7 @@ import NearbyMatchCard from '../../../components/NearbyMatchCard';
 import HomeHeader from '../../../components/HomeHeader';
 import { matchService } from '../../../services';
 import { authService } from '../../../services/authService';
+import { useSearchCenter } from '../../../hooks/useSearchCenter';
 import { userService } from '../../../services/userService';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
@@ -83,29 +83,25 @@ export function Home() {
   const queryClient = useQueryClient();
   const { fontScale, width } = useWindowDimensions();
   const [locationOverride, setLocationOverride] = useState<SearchCenter | null>(null);
-  const [radiusOverride, setRadiusOverride] = useState<number | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [permissionBlocked, setPermissionBlocked] = useState(false);
   const authUser = authService.getCurrentUser();
   const currentUserId = authUser?.uid;
 
-  const {
-    data: user,
-    isLoading: isUserLoading,
-    isError: isUserError,
-    refetch: refetchUser,
-  } = useQuery({
+  const { data: user, isLoading: isUserLoading } = useQuery({
     queryKey: ['loadInitialUser', currentUserId],
     queryFn: () => userService.getUserById(currentUserId!),
     enabled: Boolean(currentUserId),
   });
 
-  const preferences = (user as User | undefined)?.onboardingPreferences;
-  const savedArea = preferences?.searchCriteria;
-  const savedCenter = getSavedSearchCenter(savedArea);
+  const {
+    data: savedCenter,
+    isLoading: loadingCenter,
+    isError: centerError,
+    refetch: retryCenter,
+  } = useSearchCenter(currentUserId);
   const center = locationOverride ?? savedCenter;
-  const radius = radiusOverride ?? preferences?.radiusMiles ?? 10;
   const isDiscoveryEnabled = Boolean(currentUserId && center);
   const {
     data: discoverableMatches = [],
@@ -141,7 +137,7 @@ export function Home() {
 
   const nearbyMatches =
     center && currentUserId
-      ? selectNearbyMatches(discoverableMatches, center, radius, currentUserId).slice(0, 3)
+      ? selectNearbyMatches(discoverableMatches, center, currentUserId).slice(0, 3)
       : [];
 
   const useCurrentLocation = async () => {
@@ -271,12 +267,12 @@ export function Home() {
                 ) : undefined
               }
             >
-              {isUserError && !center ? (
+              {centerError && !center ? (
                 <View style={styles.nearbyEmptyState}>
                   <Text style={styles.loadErrorText}>Couldn’t load your search area.</Text>
-                  <Button onPress={() => refetchUser()}>Try again</Button>
+                  <Button onPress={() => retryCenter()}>Try again</Button>
                 </View>
-              ) : locating || areNearbyMatchesLoading ? (
+              ) : loadingCenter || locating || areNearbyMatchesLoading ? (
                 <View style={styles.sectionLoader} accessibilityLiveRegion="polite">
                   <ActivityIndicator color={Theme.PRIMARY} />
                   <Text style={styles.searchArea}>

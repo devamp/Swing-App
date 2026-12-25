@@ -1,3 +1,4 @@
+import { MatchRatings, ratingsAccessibilitySuffix } from './MatchRatings';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { FoundMatch } from '../services/matchService/types';
@@ -25,7 +26,7 @@ export default function NearbyMatchCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View ${match.matchName}, ${sport}${match.gameType ? `, ${match.gameType}` : ''}, ${formatSkillLevel(match.skillLevel)}, ${getRelativeDateLabel(startDate)} at ${startTime}, ${match.matchCourtLocation.name}, ${spotsLabel}`}
+      accessibilityLabel={`View ${match.matchName}, ${sport}${match.gameType ? `, ${match.gameType}` : ''}, ${formatSkillLevel(match.skillLevel)}, ${getRelativeDateLabel(startDate)} at ${startTime}, ${match.matchCourtLocation.name}, ${spotsLabel}${ratingsAccessibilitySuffix(match)}`}
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
@@ -66,6 +67,7 @@ export default function NearbyMatchCard({
               : ''}
           </Text>
         </View>
+        <MatchRatings match={match} />
         <View style={styles.bottomRow}>
           <View style={styles.spotsBadge}>
             <Text style={styles.spotsText}>{spotsLabel}</Text>
@@ -110,7 +112,13 @@ const styles = StyleSheet.create({
   },
   headingCopy: { flex: 1, minWidth: 0 },
   title: { color: Theme.SURFACE, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  skill: { color: Theme.ON_PRIMARY_MUTED, fontSize: 11, lineHeight: 16, marginTop: 2, fontWeight: '600' },
+  skill: {
+    color: Theme.ON_PRIMARY_MUTED,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+    fontWeight: '600',
+  },
   scheduleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   scheduleText: { flex: 1, color: Theme.TEXT, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   locationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, marginTop: 7 },

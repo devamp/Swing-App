@@ -1,74 +1,104 @@
 import type { StaticScreenProps } from '@react-navigation/core';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { useNavigation } from '@react-navigation/native';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Button } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Location from 'expo-location';
+import { requestSearchLocation } from '../../../services/onboardingLocation';
+import { hasCoordinates } from '../../../services/matchService/nearbyMatches';
+import { OnboardingHeader } from './OnboardingHeader';
 import Constants from '../../../constants';
 import Theme from '../../../theme';
-import type {
-  OnboardingSportParams,
-  SearchCriteria,
-  SearchRadiusMiles,
-} from './OnboardingFlowTypes';
+import type { OnboardingSportParams, SearchCriteria } from './OnboardingFlowTypes';
 
 type OnboardingChooseLocationProps = StaticScreenProps<OnboardingSportParams>;
-
-const RADIUS_OPTIONS: SearchRadiusMiles[] = [5, 10, 25];
 
 export function OnboardingChooseLocation({ route }: OnboardingChooseLocationProps) {
   const navigation = useNavigation();
   const [searchCriteria, setSearchCriteria] = useState<SearchCriteria | null>(null);
-  const [radiusMiles, setRadiusMiles] = useState<SearchRadiusMiles>(10);
+  const locationRequest = useRef(0);
   const [isRequestingLocation, setIsRequestingLocation] = useState(false);
   const [permissionMessage, setPermissionMessage] = useState('');
 
-  const selectCurrentLocation = async () => {
+  const waitingForSettings = useRef(false);
+  const selectedCurrent = searchCriteria?.type === 'Current';
+  const highlightCurrent = selectedCurrent || isRequestingLocation;
+
+  const selectCurrentLocation = useCallback(async (returning = false) => {
+    const request = ++locationRequest.current;
+    const isActive = () => request === locationRequest.current;
+    waitingForSettings.current = false;
     setIsRequestingLocation(true);
+    setSearchCriteria(null);
     setPermissionMessage('');
 
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-
-      if (status !== 'granted') {
-        setSearchCriteria(null);
+      const result = await requestSearchLocation(isActive, returning);
+      if (!isActive() || result === 'cancelled') return;
+      if (typeof result !== 'string') {
+        setSearchCriteria(result);
+      } else if (result === 'disabled') {
+        setPermissionMessage('Turn on Location Services and try again, or choose Portland, OR.');
+      } else if (result === 'denied' && Platform.OS !== 'web') {
+        setPermissionMessage('Tap Use current location to try again, or choose Portland, OR.');
+      } else if (Platform.OS === 'web') {
         setPermissionMessage(
-          'Location permission was not granted. Enter a city, ZIP code, or court.',
+          'Allow location in your browser settings and try again, or choose Portland, OR.',
         );
-        return;
+      } else if (result === 'settings') {
+        waitingForSettings.current = true;
+        setPermissionMessage('Allow location for Swing in Settings, then return here.');
+        await Linking.openSettings();
+      } else {
+        setPermissionMessage(
+          'Tap Use current location again to open Settings, or choose Portland, OR.',
+        );
       }
-
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-
-      setSearchCriteria({
-        type: 'Current',
-        label: 'Current location',
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-      });
+    } catch {
+      if (!isActive()) return;
+      waitingForSettings.current = false;
+      setPermissionMessage('Couldn’t get your location. Try again or choose Portland, OR.');
     } finally {
-      setIsRequestingLocation(false);
+      if (isActive()) setIsRequestingLocation(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && waitingForSettings.current) void selectCurrentLocation(true);
+    });
+    return () => {
+      subscription.remove();
+      locationRequest.current++;
+    };
+  }, [selectCurrentLocation]);
 
   const setPortlandLocation = () => {
+    waitingForSettings.current = false;
+    // A delayed GPS response must not overwrite a later manual selection.
+    locationRequest.current++;
+    setIsRequestingLocation(false);
     setPermissionMessage('');
     setSearchCriteria({ type: 'Manual', ...Constants.PORTLAND_CENTER });
   };
 
   const handleContinue = () => {
-    if (!searchCriteria) {
-      return;
-    }
+    if (!searchCriteria || !hasCoordinates(searchCriteria)) return;
 
     navigation.navigate('OnboardingSkillAvailability', {
       ...route.params,
       searchCriteria,
-      radiusMiles,
     });
   };
 
@@ -80,68 +110,54 @@ export function OnboardingChooseLocation({ route }: OnboardingChooseLocationProp
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View>
-          <Text style={[Theme.styles.subtext, { fontWeight: 600 }]}>Step 2 of 3</Text>
-          <Text style={[Theme.styles.screenHeader, styles.header]}>Where do you want to play?</Text>
-          <Text style={Theme.styles.subtext}>
-            Swing uses your location to show nearby players and games in your search radius.
-          </Text>
-        </View>
+        <OnboardingHeader
+          step={2}
+          title="Where do you want to play?"
+          description="Swing uses your chosen location to show the closest matches first. It stays on this device."
+        />
 
         <View style={styles.section}>
-          <View style={styles.optionButtonContainer}>
-            <Button
-              mode={searchCriteria?.type === 'Current' ? 'contained' : 'outlined'}
-              onPress={selectCurrentLocation}
-              buttonColor={searchCriteria?.type === 'Current' ? Theme.PRIMARY : Theme.SURFACE}
-              textColor={searchCriteria?.type === 'Current' ? Theme.SURFACE : Theme.PRIMARY}
-              style={[
-                styles.optionButton,
-                searchCriteria?.type === 'Current' && styles.selectedOptionButton,
-              ]}
-              contentStyle={styles.optionButtonContent}
-              labelStyle={styles.hiddenButtonLabel}
-              disabled={isRequestingLocation}
-              accessibilityLabel={`Use current location${
-                searchCriteria?.type === 'Current' ? ', selected' : ''
-              }`}
-            >
-              Use current location
-            </Button>
-            <View pointerEvents="none" style={styles.optionButtonOverlay}>
-              <MaterialCommunityIcons
-                name="map-marker-radius-outline"
-                size={24}
-                color={searchCriteria?.type === 'Current' ? Theme.SURFACE : Theme.PRIMARY}
-              />
-              <View style={styles.optionText}>
-                <Text
-                  style={[
-                    styles.optionTitle,
-                    searchCriteria?.type === 'Current' && styles.selectedOptionText,
-                  ]}
-                >
-                  Use current location
-                </Text>
-                <Text
-                  style={[
-                    styles.optionCopy,
-                    searchCriteria?.type === 'Current' && styles.selectedOptionText,
-                  ]}
-                >
-                  {isRequestingLocation
-                    ? 'Requesting permission...'
-                    : 'Find players closest to you.'}
-                </Text>
-              </View>
-              {searchCriteria?.type === 'Current' ? (
-                <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
-              ) : null}
+          <Pressable
+            onPress={() => void selectCurrentLocation()}
+            style={[styles.optionButton, highlightCurrent && styles.selectedOptionButton]}
+            disabled={isRequestingLocation}
+            accessibilityRole="radio"
+            accessibilityState={{
+              checked: selectedCurrent,
+              busy: isRequestingLocation,
+              disabled: isRequestingLocation,
+            }}
+            accessibilityLabel="Use current location"
+            accessibilityHint="Allow Swing to find matches closest to you."
+          >
+            <MaterialCommunityIcons
+              name="map-marker-radius-outline"
+              size={24}
+              color={highlightCurrent ? Theme.SURFACE : Theme.PRIMARY}
+            />
+            <View style={styles.optionText}>
+              <Text style={[styles.optionTitle, highlightCurrent && styles.selectedOptionText]}>
+                Use current location
+              </Text>
+              <Text style={[styles.optionCopy, highlightCurrent && styles.selectedOptionText]}>
+                {isRequestingLocation
+                  ? 'Finding your location…'
+                  : selectedCurrent
+                    ? 'Location found. Ready to continue.'
+                    : 'Allow location access to find matches near you.'}
+              </Text>
             </View>
-          </View>
+            {isRequestingLocation ? (
+              <ActivityIndicator color={Theme.SURFACE} />
+            ) : selectedCurrent ? (
+              <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
+            ) : null}
+          </Pressable>
 
           {permissionMessage ? (
-            <Text style={styles.permissionMessage}>{permissionMessage}</Text>
+            <Text accessibilityRole="alert" style={styles.permissionMessage}>
+              {permissionMessage}
+            </Text>
           ) : null}
 
           <View style={styles.dividerRow}>
@@ -150,81 +166,49 @@ export function OnboardingChooseLocation({ route }: OnboardingChooseLocationProp
             <View style={styles.divider} />
           </View>
 
-          <View style={styles.optionButtonContainer}>
-            <Button
-              mode={searchCriteria?.type === 'Manual' ? 'contained' : 'outlined'}
-              onPress={setPortlandLocation}
-              buttonColor={searchCriteria?.type === 'Manual' ? Theme.PRIMARY : Theme.SURFACE}
-              textColor={searchCriteria?.type === 'Manual' ? Theme.SURFACE : Theme.PRIMARY}
-              style={[
-                styles.optionButton,
-                searchCriteria?.type === 'Manual' && styles.selectedOptionButton,
-              ]}
-              contentStyle={styles.optionButtonContent}
-              labelStyle={styles.hiddenButtonLabel}
-              accessibilityLabel={`Portland, Oregon${
-                searchCriteria?.type === 'Manual' ? ', selected' : ''
-              }`}
-            >
-              Portland, OR
-            </Button>
-            <View pointerEvents="none" style={styles.optionButtonOverlay}>
-              <MaterialCommunityIcons
-                name="city-variant-outline"
-                size={24}
-                color={searchCriteria?.type === 'Manual' ? Theme.SURFACE : Theme.PRIMARY}
-              />
+          <Pressable
+            onPress={setPortlandLocation}
+            style={[
+              styles.optionButton,
+              searchCriteria?.type === 'Manual' && styles.selectedOptionButton,
+            ]}
+            accessibilityRole="radio"
+            accessibilityState={{
+              checked: searchCriteria?.type === 'Manual',
+            }}
+            accessibilityLabel="Portland, Oregon"
+            accessibilityHint="Use the city center without location access."
+          >
+            <MaterialCommunityIcons
+              name="city-variant-outline"
+              size={24}
+              color={searchCriteria?.type === 'Manual' ? Theme.SURFACE : Theme.PRIMARY}
+            />
 
-              <View style={styles.optionText}>
-                <Text
-                  style={[
-                    styles.optionTitle,
-                    searchCriteria?.type === 'Manual' && styles.selectedOptionText,
-                  ]}
-                >
-                  Portland, OR
-                </Text>
+            <View style={styles.optionText}>
+              <Text
+                style={[
+                  styles.optionTitle,
+                  searchCriteria?.type === 'Manual' && styles.selectedOptionText,
+                ]}
+              >
+                Portland, OR
+              </Text>
 
-                <Text
-                  style={[
-                    styles.optionCopy,
-                    searchCriteria?.type === 'Manual' && styles.selectedOptionText,
-                  ]}
-                >
-                  Find players around the city.
-                </Text>
-              </View>
-
-              {searchCriteria?.type === 'Manual' && (
-                <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
-              )}
+              <Text
+                style={[
+                  styles.optionCopy,
+                  searchCriteria?.type === 'Manual' && styles.selectedOptionText,
+                ]}
+              >
+                Use the city center without location access.
+              </Text>
             </View>
-          </View>
-        </View>
 
-        <View style={styles.section}>
-          <Text style={styles.radiusHeader}>Search radius</Text>
-          <View style={styles.chipRow}>
-            {RADIUS_OPTIONS.map((radius) => {
-              const isSelected = radiusMiles === radius;
-
-              return (
-                <Button
-                  key={radius}
-                  mode={isSelected ? 'contained' : 'outlined'}
-                  onPress={() => setRadiusMiles(radius)}
-                  buttonColor={isSelected ? Theme.PRIMARY : Theme.SURFACE}
-                  textColor={isSelected ? Theme.SURFACE : Theme.TEXT}
-                  style={[styles.chip, isSelected && styles.selectedChip]}
-                  contentStyle={styles.chipContent}
-                  labelStyle={[styles.chipText, isSelected && styles.selectedChipText]}
-                  accessibilityLabel={`${radius} miles${isSelected ? ', selected' : ''}`}
-                >
-                  {radius} miles
-                </Button>
-              );
-            })}
-          </View>
+            {searchCriteria?.type === 'Manual' && (
+              <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
+            )}
+          </Pressable>
         </View>
 
         <Button
@@ -248,35 +232,20 @@ export function OnboardingChooseLocation({ route }: OnboardingChooseLocationProp
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 20,
-    paddingTop: 28,
+    paddingTop: 12,
     paddingBottom: 30,
     gap: 20,
   },
-  header: {
-    fontSize: 28,
-    lineHeight: 34,
-    marginBottom: 8,
-  },
   section: {
     gap: 12,
-  },
-  optionButtonContainer: {
-    position: 'relative',
   },
   optionButton: {
     width: '100%',
     borderRadius: 18,
     borderWidth: 1,
     borderColor: Theme.SECONDARY,
-  },
-  optionButtonContent: {
     minHeight: 76,
-  },
-  hiddenButtonLabel: {
-    opacity: 0,
-  },
-  optionButtonOverlay: {
-    ...StyleSheet.absoluteFill,
+    backgroundColor: Theme.SURFACE,
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -285,7 +254,6 @@ const styles = StyleSheet.create({
   selectedOptionButton: {
     backgroundColor: Theme.PRIMARY,
     borderColor: Theme.PRIMARY,
-    borderWidth: 2,
   },
   optionText: {
     flex: 1,
@@ -325,61 +293,6 @@ const styles = StyleSheet.create({
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 12,
     fontWeight: '800',
-  },
-  manualContainer: {
-    width: '100%',
-    minHeight: 64,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Theme.SECONDARY,
-    backgroundColor: Theme.SURFACE,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  selectedManualContainer: {
-    borderColor: Theme.PRIMARY,
-    borderWidth: 2,
-  },
-  locationInput: {
-    flex: 1,
-    minHeight: 56,
-    color: Theme.TEXT,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  radiusHeader: {
-    color: Theme.PRIMARY,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  chip: {
-    minWidth: 96,
-    borderRadius: 999,
-    borderColor: Theme.SECONDARY,
-  },
-  selectedChip: {
-    backgroundColor: Theme.PRIMARY,
-    borderColor: Theme.PRIMARY,
-  },
-  chipText: {
-    color: Theme.TEXT,
-    fontSize: 14,
-    fontWeight: '700',
-    marginHorizontal: 16,
-    marginVertical: 0,
-  },
-  chipContent: {
-    minHeight: 42,
-  },
-  selectedChipText: {
-    color: Theme.SURFACE,
   },
   continueButton: {
     marginTop: 6,

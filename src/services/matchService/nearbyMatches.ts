@@ -55,7 +55,6 @@ export function withViewerDistance(
 export function selectNearbyMatches(
   matches: FoundMatch[],
   center: SearchCenter,
-  radiusMiles: number,
   userId: string,
   now = Date.now(),
 ): FoundMatch[] {
@@ -64,13 +63,15 @@ export function selectNearbyMatches(
       if (
         match.userId === userId ||
         match.members?.includes(userId) ||
-        match.startsAt.toMillis() < now ||
+        !match.matchCourtLocation ||
+        !(match.startsAt?.toMillis?.() > now) ||
+        !Number.isInteger(match.playersNeeded) ||
         match.playersNeeded <= 0
       )
         return [];
       const result = withViewerDistance(match, center);
       const distanceMiles = result.matchCourtLocation.distanceMiles;
-      if (distanceMiles == null || distanceMiles > radiusMiles) return [];
+      if (distanceMiles == null) return [];
       return [result];
     })
     .sort(

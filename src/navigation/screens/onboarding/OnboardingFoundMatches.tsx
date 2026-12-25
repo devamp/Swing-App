@@ -1,3 +1,4 @@
+import { MatchRatings, ratingsAccessibilitySuffix } from '../../../components/MatchRatings';
 import type { StaticScreenProps } from '@react-navigation/core';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -11,10 +12,9 @@ import {
   Pressable,
 } from 'react-native';
 import Theme from '../../../theme';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as Location from 'expo-location';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
-import { StackActions, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { StackActions, useNavigation, useRoute } from '@react-navigation/native';
 import PlayerSearchLoader from '../../../components/PlayerSearchLoader';
 import type {
   OnboardingMatchedPlayerDetails,
@@ -25,7 +25,7 @@ import { getPlayerInitials } from '../../../utils';
 import { useQuery } from '@tanstack/react-query';
 import { matchService } from '../../../services';
 import type { DBMatch } from '../../../services/matchService/types';
-import { withViewerDistance } from '../../../services/matchService/nearbyMatches';
+import { getSavedSearchCenter } from '../../../services/matchService/nearbyMatches';
 
 export type OnboardingMatchedPlayersParams = OnboardingMatchPreferencesParams & {
   skipSearchDelay?: boolean;
@@ -93,7 +93,7 @@ function getMatchCoordinate(match: DBMatch): Pick<Region, 'latitude' | 'longitud
 }
 
 function getMatchId(match: DBMatch) {
-  return `${match.userId}-${match.startsAt.seconds}-${match.startsAt.nanoseconds}`;
+  return match.id;
 }
 
 function getSportLabel(match: DBMatch): OnboardingMatchedPlayerDetails['sport'] {
@@ -103,7 +103,7 @@ function getSportLabel(match: DBMatch): OnboardingMatchedPlayerDetails['sport'] 
 function getSkillLevelLabel(
   match: DBMatch,
 ): OnboardingMatchedPlayerDetails['matchDetails']['skillLevel'] {
-  if (match.skillLevel === 'any') return 'Casual';
+  if (match.skillLevel === 'any') return 'All levels';
   return `${match.skillLevel.charAt(0).toUpperCase()}${match.skillLevel.slice(1)}` as OnboardingMatchedPlayerDetails['matchDetails']['skillLevel'];
 }
 
@@ -134,6 +134,9 @@ function toPlayerDetails(
     sport: getSportLabel(match),
     matchDetails: {
       ...coordinate,
+      userId: match.userId,
+      members: match.members,
+      ratings: match.ratings,
       distance: getDistanceLabel(match),
       gameType: match.gameType as OnboardingMatchedPlayerDetails['matchDetails']['gameType'],
       locationName: match.matchCourtLocation.name,
@@ -199,12 +202,8 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   const searchArea = route.params.searchCriteria;
   const skipSearchDelay = route.params.skipSearchDelay ?? false;
   const navigation = useNavigation();
-  const [hasMinimumSearchTimeElapsed, setHasMinimumSearchTimeElapsed] =
-    useState(skipSearchDelay);
+  const [hasMinimumSearchTimeElapsed, setHasMinimumSearchTimeElapsed] = useState(skipSearchDelay);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
-  const [userLocation, setUserLocation] = useState<Pick<Region, 'latitude' | 'longitude'> | null>(
-    null,
-  );
   const mapRef = useRef<MapView>(null);
   const params = useMemo(() => {
     const { skipSearchDelay: _skipSearchDelay, ...preferences } = route.params;
@@ -212,15 +211,22 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   }, [route.params]);
 
   const {
-    data: storedMatches,
+    data: matches = [],
     isPending,
     isFetching,
     isSuccess,
     isError,
     refetch,
   } = useQuery<DBMatch[]>({
-    queryKey: ['findNearbyMatches', routeKey, params],
-    queryFn: () => matchService.findMatches({ filter: { sport } }),
+    queryKey: [
+      'onboardingMatches',
+      routeKey,
+      sport,
+      searchArea,
+      params.skillLevel,
+      params.playStyles,
+    ],
+    queryFn: () => matchService.findOnboardingMatches(params),
     gcTime: 0,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -238,47 +244,6 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
     return () => clearTimeout(timeout);
   }, [skipSearchDelay]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      let subscription: Location.LocationSubscription | undefined;
-      setUserLocation(null);
-
-      const watchLocation = async () => {
-        try {
-          const permission = await Location.requestForegroundPermissionsAsync();
-          if (!active || !permission.granted) return;
-
-          subscription = await Location.watchPositionAsync(
-            { accuracy: Location.Accuracy.Balanced, distanceInterval: 10 },
-            ({ coords }) => {
-              if (active) {
-                setUserLocation({ latitude: coords.latitude, longitude: coords.longitude });
-              }
-            },
-            () => {
-              if (active) setUserLocation(null);
-            },
-          );
-          if (!active) subscription.remove();
-        } catch {
-          if (active) setUserLocation(null);
-        }
-      };
-
-      void watchLocation();
-      return () => {
-        active = false;
-        subscription?.remove();
-      };
-    }, []),
-  );
-
-  const matches = useMemo(
-    () => (storedMatches ?? []).map((match) => withViewerDistance(match, userLocation)),
-    [storedMatches, userLocation],
-  );
-
   useEffect(() => {
     if (hasMinimumSearchTimeElapsed && isSuccess && !matches.length) {
       navigation.dispatch(StackActions.replace('OnboardingMatchNotFound', params));
@@ -289,13 +254,7 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   const showLoader =
     !hasMinimumSearchTimeElapsed || isPending || isFetching || (isSuccess && !matches.length);
 
-  const mapCenter =
-    searchArea.type === 'Current' && searchArea.latitude != null && searchArea.longitude != null
-      ? {
-          latitude: searchArea.latitude,
-          longitude: searchArea.longitude,
-        }
-      : { latitude: 45.51512, longitude: -122.67948 };
+  const mapCenter = getSavedSearchCenter(searchArea) ?? { latitude: 0, longitude: 0 };
   const initialMapRegion = getInitialMapRegion(matches, mapCenter);
 
   const selectMatch = (match: DBMatch) => {
@@ -357,7 +316,9 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
           <View style={styles.hero}>
             <View style={styles.resultBadge}>
               <BreathingStatusDot />
-              <Text style={styles.resultBadgeText}>{matches.length} matches found</Text>
+              <Text style={styles.resultBadgeText}>
+                {matches.length} {matches.length === 1 ? 'match' : 'matches'} found
+              </Text>
             </View>
             <Text style={styles.screenTitle}>
               Matches near {searchArea.type === 'Current' ? 'you' : searchArea.label}
@@ -372,15 +333,14 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
                   size={15}
                   color={Theme.PRIMARY}
                 />
-                <Text style={styles.filterText}>{sport}</Text>
+                <Text style={styles.filterText}>{sport === 'Both' ? 'Both sports' : sport}</Text>
               </View>
               <View style={styles.filterPill}>
                 <MaterialCommunityIcons name="trending-up" size={15} color={Theme.PRIMARY} />
                 <Text style={styles.filterText}>{route.params.skillLevel}</Text>
               </View>
               <View style={styles.filterPill}>
-                <MaterialCommunityIcons name="map-marker-radius" size={15} color={Theme.PRIMARY} />
-                <Text style={styles.filterText}>{route.params.radiusMiles} mi</Text>
+                <Text style={styles.filterText}>{params.playStyles.join(' & ')}</Text>
               </View>
             </View>
           </View>
@@ -390,7 +350,7 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
               ref={mapRef}
               style={styles.map}
               initialRegion={initialMapRegion}
-              showsUserLocation={true}
+              showsUserLocation={searchArea.type === 'Current'}
               provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
               loadingEnabled
               loadingIndicatorColor={Theme.PRIMARY}
@@ -449,8 +409,8 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
                 accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={
                   isSelected
-                    ? `View details for the match at ${match.matchCourtLocation.name}`
-                    : `Select the match at ${match.matchCourtLocation.name}`
+                    ? `View details for the match at ${match.matchCourtLocation.name}${ratingsAccessibilitySuffix(match)}`
+                    : `Select the match at ${match.matchCourtLocation.name}${ratingsAccessibilitySuffix(match)}`
                 }
                 style={({ pressed }) => [
                   styles.matchCard,
@@ -474,7 +434,9 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
                         size={13}
                         color={Theme.PRIMARY}
                       />
-                      <Text style={styles.sportBadgeText}>{sportLabel}</Text>
+                      <Text style={styles.sportBadgeText}>
+                        {sportLabel} · {match.gameType}
+                      </Text>
                     </View>
                     <Text style={styles.distanceText}>{getDistanceLabel(match)}</Text>
                   </View>
@@ -495,8 +457,12 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
                     <Text style={styles.matchDetails}>{startsAt.time}</Text>
                   </View>
 
+                  <MatchRatings match={match} />
                   <View style={styles.hostRow}>
-                    <Text style={styles.hostText}>{match.playersNeeded} players needed</Text>
+                    <Text style={styles.hostText}>
+                      {match.playersNeeded} {match.playersNeeded === 1 ? 'player' : 'players'}{' '}
+                      needed
+                    </Text>
                     <View style={styles.skillPill}>
                       <Text style={styles.skillText}>{getSkillLevelLabel(match)}</Text>
                     </View>
@@ -723,6 +689,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   cardTopRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

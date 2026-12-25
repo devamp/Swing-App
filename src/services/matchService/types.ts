@@ -1,7 +1,7 @@
 // Match service types
 import type { FieldValue, Timestamp } from 'firebase/firestore';
+import type { Rating, SharedRating } from '../ratings';
 import { CourtLocation, SkillLevel, Sport } from '../../types';
-import { SportPreference } from '../../navigation/screens/onboarding/OnboardingFlowTypes';
 
 export type CreateMatchForm = {
   sport: Sport | null;
@@ -18,6 +18,7 @@ export type CreateMatchForm = {
 };
 
 export type CreateMatchParams = {
+  rating?: Rating;
   sport: Sport;
   location: CourtLocation;
   startsAt: Date;
@@ -41,15 +42,11 @@ export type DBMatch = {
   matchName: string;
   members: string[];
   hostName: string;
+  ratings?: Record<string, SharedRating>;
   createdAt: FieldValue;
   updatedAt: FieldValue;
 };
 
 export type FoundMatch = DBMatch & {
   id: string;
-};
-
-export type FindMatchFilter = {
-  isOpenMatchesSearch: boolean;
-  sport: SportPreference;
 };

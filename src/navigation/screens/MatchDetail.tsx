@@ -21,6 +21,8 @@ import CourtBackground from '../../components/CourtBackground';
 import MatchActionAnimation, {
   type MatchActionFeedback,
 } from '../../components/MatchActionAnimation';
+import { MatchRatingControl } from '../../components/MatchRatingControl';
+import { formatRating, validRating } from '../../services/ratings';
 import MatchPlayerAvatar from '../../components/MatchPlayerAvatar';
 import { useToast } from '../../components/ToastProvider';
 import { formatSkillLevel, getRelativeDateLabel } from '../../components/MatchCards';
@@ -47,6 +49,12 @@ export function MatchDetail({ route }: MatchDetailProps) {
     (MatchActionFeedback & { matchId: string }) | undefined
   >();
   const { matchId } = route.params;
+  const [sharingFor, setSharingFor] = useState<string | null>(null);
+  const shareRating = sharingFor === matchId;
+  const changeSharing = useCallback(
+    (enabled: boolean) => setSharingFor(enabled ? matchId : null),
+    [matchId],
+  );
   const userId = authService.getCurrentUser()?.uid;
 
   const {
@@ -106,9 +114,17 @@ export function MatchDetail({ route }: MatchDetailProps) {
   });
 
   const { mutate: joinMatch, isPending: isJoining } = useMutation({
-    mutationFn: ({ userId, matchId }: { userId: string; matchId: string }) =>
-      matchService.joinMatch(userId, matchId),
+    mutationFn: ({
+      userId,
+      matchId,
+      shareRating,
+    }: {
+      userId: string;
+      matchId: string;
+      shareRating: boolean;
+    }) => matchService.joinMatch(userId, matchId, shareRating),
     onSuccess: async (_, { userId, matchId }) => {
+      setSharingFor(null);
       await queryClient.cancelQueries({ queryKey: ['matchDetail', matchId], exact: true });
       queryClient.setQueryData<FoundMatch | null>(['matchDetail', matchId], (cachedMatch) => {
         if (!cachedMatch || (cachedMatch.members ?? []).includes(userId)) return cachedMatch;
@@ -128,6 +144,7 @@ export function MatchDetail({ route }: MatchDetailProps) {
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
+      void queryClient.invalidateQueries({ queryKey: ['matchDetail', matchId] });
       setActionFeedback((previous) => ({
         matchId,
         sequence: (previous?.sequence ?? 0) + 1,
@@ -149,8 +166,11 @@ export function MatchDetail({ route }: MatchDetailProps) {
       queryClient.setQueryData<FoundMatch | null>(['matchDetail', matchId], (cachedMatch) => {
         if (!cachedMatch || !(cachedMatch.members ?? []).includes(userId)) return cachedMatch;
 
+        const ratings = { ...cachedMatch.ratings };
+        delete ratings[userId];
         return {
           ...cachedMatch,
+          ratings,
           members: cachedMatch.members.filter((memberId) => memberId !== userId),
           playersNeeded: cachedMatch.playersNeeded + 1,
         };
@@ -183,12 +203,12 @@ export function MatchDetail({ route }: MatchDetailProps) {
 
     AppAlert.alert(
       'Join match?',
-      `Are you sure you want to join "${match.matchName}"? The host will be notified.`,
+      `Are you sure you want to join "${match.matchName}"? The host will be notified. ${shareRating ? 'Your rating will be visible to everyone viewing this match.' : 'Your rating will stay hidden.'}`,
       [
         {
           text: 'Join match',
           style: 'default',
-          onPress: () => joinMatch({ userId, matchId: match.id }),
+          onPress: () => joinMatch({ userId, matchId: match.id, shareRating }),
         },
         { text: 'Cancel', style: 'cancel' },
       ],
@@ -230,6 +250,8 @@ export function MatchDetail({ route }: MatchDetailProps) {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScrollView
         style={styles.scrollView}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -271,6 +293,8 @@ export function MatchDetail({ route }: MatchDetailProps) {
             key={match.id}
             match={match}
             isHost={match.userId === userId}
+            shareRating={shareRating}
+            onShareChange={changeSharing}
             isDeleting={isDeleting}
             onDelete={confirmDeleteMatch}
           />
@@ -294,11 +318,15 @@ export function MatchDetail({ route }: MatchDetailProps) {
 function MatchInformation({
   match,
   isHost,
+  shareRating,
+  onShareChange,
   isDeleting,
   onDelete,
 }: {
   match: FoundMatch;
   isHost: boolean;
+  shareRating: boolean;
+  onShareChange: (enabled: boolean) => void;
   isDeleting: boolean;
   onDelete: () => void;
 }) {
@@ -348,6 +376,7 @@ function MatchInformation({
       id,
       name:
         memberProfiles[index].data?.username?.trim() ||
+        match.ratings?.[id]?.name ||
         (id === userId ? authService.getCurrentUser()?.displayName?.trim() : undefined) ||
         'Player',
     })),
@@ -462,6 +491,13 @@ function MatchInformation({
         </View>
       </View>
 
+      {userId && !isHost && !memberIds.includes(userId) && !hasStarted && spots > 0 ? (
+        <MatchRatingControl
+          sport={match.sport}
+          shareRating={shareRating}
+          onShareChange={onShareChange}
+        />
+      ) : null}
       <View>
         <Text style={styles.sectionTitle}>The game plan</Text>
         <View style={[styles.card, styles.detailsCard]}>
@@ -473,7 +509,11 @@ function MatchInformation({
           <DetailRow
             icon="trophy-outline"
             label="Game type"
-            value={match.gameType || 'Not specified'}
+            value={
+              match.gameType === 'Open Play'
+                ? 'Open Play (singles or doubles)'
+                : match.gameType || 'Not specified'
+            }
           />
           <DetailRow icon="texture-box" label="Court type" value={courtTypeLabel} />
           <DetailRow
@@ -562,32 +602,36 @@ function MatchInformation({
           </Text>
         </View>
         <View style={[styles.card, styles.playersCard]}>
-          {players.map((player, index) => (
-            <View key={player.id} style={[styles.playerRow, index > 0 && styles.memberRow]}>
-              <MatchPlayerAvatar player={player} size={44} />
-              <View style={styles.flexCopy}>
-                <Text style={styles.playerName}>{player.name}</Text>
-                <Text style={styles.playerRole}>
-                  {player.id === match.userId ? 'Match host' : 'Joined player'}
-                </Text>
+          {players.map((player, index) => {
+            const rating = match.ratings?.[player.id];
+            return (
+              <View key={player.id} style={[styles.playerRow, index > 0 && styles.memberRow]}>
+                <MatchPlayerAvatar player={player} size={44} />
+                <View style={styles.flexCopy}>
+                  <Text style={styles.playerName}>{player.name}</Text>
+                  <Text style={styles.playerRole}>
+                    {player.id === match.userId ? 'Match host' : 'Joined player'}
+                    {rating && validRating(rating, match.sport) ? ' · ' + formatRating(rating) : ''}
+                  </Text>
+                </View>
+                {player.id === match.userId ? (
+                  <View style={styles.hostBadge}>
+                    <MaterialCommunityIcons
+                      name="account-star-outline"
+                      size={15}
+                      color={Theme.PRIMARY}
+                    />
+                    <Text style={styles.hostText}>HOST</Text>
+                  </View>
+                ) : player.id === userId ? (
+                  <View style={styles.hostBadge}>
+                    <MaterialCommunityIcons name="account" size={15} color={Theme.PRIMARY} />
+                    <Text style={styles.hostText}>YOU</Text>
+                  </View>
+                ) : null}
               </View>
-              {player.id === match.userId ? (
-                <View style={styles.hostBadge}>
-                  <MaterialCommunityIcons
-                    name="account-star-outline"
-                    size={15}
-                    color={Theme.PRIMARY}
-                  />
-                  <Text style={styles.hostText}>HOST</Text>
-                </View>
-              ) : player.id === userId ? (
-                <View style={styles.hostBadge}>
-                  <MaterialCommunityIcons name="account" size={15} color={Theme.PRIMARY} />
-                  <Text style={styles.hostText}>YOU</Text>
-                </View>
-              ) : null}
-            </View>
-          ))}
+            );
+          })}
           {!hasStarted && spots > 0 ? (
             <View style={styles.rosterSummary}>
               <MaterialCommunityIcons name="account-plus-outline" size={20} color={Theme.PRIMARY} />

@@ -26,7 +26,7 @@ type OnboardingMatchNotFoundProps = StaticScreenProps<OnboardingMatchPreferences
 export function OnboardingMatchNotFound({ route }: OnboardingMatchNotFoundProps) {
   const navigation = useNavigation();
   const heroImage = require('../../../../assets/playersNotFound.png');
-  const { radiusMiles, searchCriteria, selectedSport } = route.params;
+  const { searchCriteria, selectedSport } = route.params;
   const searchLocation = searchCriteria.type === 'Current' ? 'you' : searchCriteria.label;
 
   const handleCreateProfileClick = () => navigation.navigate('SignUp', route.params);
@@ -53,8 +53,9 @@ export function OnboardingMatchNotFound({ route }: OnboardingMatchNotFoundProps)
         <View style={styles.headerContainer}>
           <Text style={styles.header}>No matches found</Text>
           <Text style={styles.subtitle}>
-            Be the first player looking to play in this area. Create a game and we’ll help others
-            find you.
+            No {route.params.skillLevel.toLowerCase()}{' '}
+            {route.params.playStyles.join(' or ').toLowerCase()} games match your search near{' '}
+            {searchLocation}. Try changing your preferences.
           </Text>
           <View style={styles.filterRow}>
             <View style={styles.filterPill}>
@@ -63,11 +64,9 @@ export function OnboardingMatchNotFound({ route }: OnboardingMatchNotFoundProps)
                 size={15}
                 color={Theme.PRIMARY}
               />
-              <Text style={styles.filterText}>{selectedSport}</Text>
-            </View>
-            <View style={styles.filterPill}>
-              <MaterialCommunityIcons name="map-marker-radius" size={15} color={Theme.PRIMARY} />
-              <Text style={styles.filterText}>{radiusMiles} mi radius</Text>
+              <Text style={styles.filterText}>
+                {selectedSport === 'Both' ? 'Both sports' : selectedSport}
+              </Text>
             </View>
           </View>
         </View>
@@ -107,7 +106,7 @@ export function OnboardingMatchNotFound({ route }: OnboardingMatchNotFoundProps)
             <Button
               mode="outlined"
               icon="magnify"
-              onPress={() => navigation.navigate('Onboarding')}
+              onPress={() => navigation.goBack()}
               buttonColor={Theme.SURFACE}
               textColor={Theme.PRIMARY}
               style={styles.secondaryButton}

@@ -1,3 +1,4 @@
+import { MatchRatings, ratingsAccessibilitySuffix } from '../MatchRatings';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { StyleSheet, Text, View } from 'react-native';
 import {
@@ -28,7 +29,7 @@ export function resultAccessibilityLabel(result: PlayMapResult, userId?: string)
   const location = `about ${result.distance.toFixed(1)} miles from search center`;
   return result.kind === 'court'
     ? `${result.court.name}, court, ${sportLabel(result.sports)}, ${location}`
-    : `${result.game.matchName}, ${sportLabel(result.sports)} game at ${result.game.matchCourtLocation.name}, ${gameDate(result.game.startsAt.toMillis())}, ${formatSkillLevel(result.game.skillLevel || 'any')}, ${gameStatusLabel(result.game, userId)}, ${location}`;
+    : `${result.game.matchName}, ${sportLabel(result.sports)} game at ${result.game.matchCourtLocation.name}, ${gameDate(result.game.startsAt.toMillis())}, ${formatSkillLevel(result.game.skillLevel || 'any')}, ${gameStatusLabel(result.game, userId)}, ${location}${ratingsAccessibilitySuffix(result.game)}`;
 }
 export function ResultIcon({ result, colors }: { result: PlayMapResult; colors: PlayMapColors }) {
   return (
@@ -106,6 +107,7 @@ export default function ResultSummary({
           <Text style={[styles.body, { color: colors.secondary }]}>
             {formatSkillLevel(result.game.skillLevel || 'any')}
           </Text>
+          <MatchRatings match={result.game} color={colors.accent} backgroundColor={colors.soft} />
           {['joined', 'hosting'].includes(gameStatus(result.game, userId)) &&
           Number.isFinite(result.game.playersNeeded) &&
           result.game.playersNeeded >= 0 ? (
