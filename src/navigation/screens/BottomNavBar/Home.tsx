@@ -23,13 +23,35 @@ import NearbyMatchCard from '../../../components/NearbyMatchCard';
 import HomeHeader from '../../../components/HomeHeader';
 import { matchService } from '../../../services';
 import { authService } from '../../../services/authService';
+import { useHomeHero } from '../../../hooks/useHomeHero';
 import { useSearchCenter } from '../../../hooks/useSearchCenter';
 import { userService } from '../../../services/userService';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
 import type { User } from '../../../types';
-import { Section } from '../../../utils';
+
+function DashboardSection({
+  title,
+  headerAction,
+  children,
+}: {
+  title: string;
+  headerAction?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>
+          {title}
+        </Text>
+        {headerAction}
+      </View>
+      {children}
+    </View>
+  );
+}
 
 function NoUpcomingMatch({
   onFindMatch,
@@ -58,6 +80,7 @@ function NoUpcomingMatch({
           icon="map-search-outline"
           onPress={onFindMatch}
           textColor={Theme.PRIMARY}
+          contentStyle={styles.actionContent}
           style={styles.emptyOutlinedButton}
         >
           Find a match
@@ -69,6 +92,7 @@ function NoUpcomingMatch({
           onPress={onCreateMatch}
           buttonColor={Theme.PRIMARY}
           textColor={Theme.SURFACE}
+          contentStyle={styles.actionContent}
           style={styles.emptyContainedButton}
         >
           Create Match
@@ -82,12 +106,14 @@ export function Home() {
   const navigation = useNavigation();
   const queryClient = useQueryClient();
   const { fontScale, width } = useWindowDimensions();
+  const stacked = width / fontScale < 350;
   const [locationOverride, setLocationOverride] = useState<SearchCenter | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [permissionBlocked, setPermissionBlocked] = useState(false);
   const authUser = authService.getCurrentUser();
   const currentUserId = authUser?.uid;
+  const heroId = useHomeHero(currentUserId);
 
   const { data: user, isLoading: isUserLoading } = useQuery({
     queryKey: ['loadInitialUser', currentUserId],
@@ -177,28 +203,34 @@ export function Home() {
   const openMatchDetails = (matchId: string) => {
     navigation.navigate('MatchDetail', { matchId });
   };
-  const openPlayMap = () => navigation.navigate('Home', { screen: 'FindMatches' });
+  const openPlayMap = () =>
+    navigation.navigate('Home', { screen: 'FindMatches', params: { browse: 'explore' } });
+  const openJoinableMatches = () =>
+    navigation.navigate('Home', { screen: 'FindMatches', params: { browse: 'join' } });
   const openCreateMatch = () => navigation.navigate('CreateMatch');
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={Theme.styles.appContainer}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       {isUserLoading ? (
-        <ActivityIndicator color={Theme.PRIMARY} />
+        <ActivityIndicator style={styles.scrollView} color={Theme.PRIMARY} />
       ) : (
         <TabScrollContent>
           <ScrollView
             contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
-            style={Theme.styles.scrollView}
-            contentContainerStyle={[Theme.styles.scrollContent, styles.scrollContent]}
+            style={styles.scrollView}
+            contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
             <HomeHeader
+              heroId={heroId}
               userName={userName}
               onOpenProfile={() => navigation.navigate('Home', { screen: 'Profile' })}
               onFindMatch={openPlayMap}
+              onCreateMatch={openCreateMatch}
+              onJoinMatch={openJoinableMatches}
             />
 
-            <Section title="Upcoming Match" icon="calendar-clock">
+            <DashboardSection title="UPCOMING MATCH">
               {isUpcomingMatchLoading ? (
                 <View style={styles.sectionLoader}>
                   <ActivityIndicator color={Theme.PRIMARY} />
@@ -212,21 +244,17 @@ export function Home() {
                 </View>
               ) : upcomingMatch ? (
                 <UpcomingMatchCard
+                  dashboard
                   match={upcomingMatch}
                   onPress={() => openMatchDetails(upcomingMatch.id)}
                 />
               ) : (
                 <NoUpcomingMatch onFindMatch={openPlayMap} onCreateMatch={openCreateMatch} />
               )}
-            </Section>
+            </DashboardSection>
 
-            <Section title="Quick Actions" icon="gesture-double-tap">
-              <View
-                style={[
-                  styles.quickActionsMenu,
-                  (fontScale > 1.3 || width < 360) && styles.stackedActions,
-                ]}
-              >
+            <DashboardSection title="QUICK ACTIONS">
+              <View style={[styles.quickActionsMenu, stacked && styles.stackedActions]}>
                 {(
                   [
                     ['Create Match', 'plus', openCreateMatch],
@@ -238,20 +266,23 @@ export function Home() {
                     key={label}
                     accessibilityRole="button"
                     onPress={onPress}
-                    style={({ pressed }) => [styles.quickActionButton, pressed && styles.pressed]}
+                    style={({ pressed }) => [
+                      styles.quickActionButton,
+                      stacked && styles.quickActionRow,
+                      pressed && styles.pressed,
+                    ]}
                   >
                     <View style={styles.quickActionIcon}>
-                      <MaterialCommunityIcons name={icon} size={28} color={Theme.PRIMARY} />
+                      <MaterialCommunityIcons name={icon} size={23} color={Theme.PRIMARY} />
                     </View>
                     <Text style={styles.quickActionLabel}>{label}</Text>
                   </Pressable>
                 ))}
               </View>
-            </Section>
+            </DashboardSection>
 
-            <Section
-              title="Matches Near You"
-              icon="map-marker-radius-outline"
+            <DashboardSection
+              title="NEARBY MATCHES"
               headerAction={
                 nearbyMatches.length > 0 && !areNearbyMatchesError ? (
                   <Pressable
@@ -327,7 +358,7 @@ export function Home() {
                   </Text>
                 </View>
               )}
-            </Section>
+            </DashboardSection>
           </ScrollView>
         </TabScrollContent>
       )}
@@ -336,7 +367,18 @@ export function Home() {
 }
 
 const styles = StyleSheet.create({
-  scrollContent: { paddingTop: 18 },
+  safeArea: { flex: 1, backgroundColor: '#F8F6EF' },
+  scrollView: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 26 },
+  section: { gap: 12 },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  sectionTitle: { color: '#607570', fontSize: 10, fontWeight: '700', letterSpacing: 1.8 },
   pressed: {
     opacity: 0.7,
   },
@@ -351,73 +393,83 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   loadErrorText: {
-    color: Theme.SUB_TEXT_COLOR,
+    color: '#5A6D65',
     fontSize: 13,
   },
   emptyMatchCard: {
     width: '100%',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 18,
-    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 20,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Theme.PRIMARY_BORDER,
-    backgroundColor: Theme.SURFACE,
+    borderColor: '#E4E3D8',
+    backgroundColor: '#FFFEFA',
   },
   emptyMatchIcon: {
     width: 48,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 15,
+    borderRadius: 24,
     backgroundColor: Theme.PRIMARY_LIGHT,
   },
   emptyMatchTitle: {
     marginTop: 10,
-    color: Theme.TEXT,
-    fontSize: 16,
-    fontWeight: '800',
+    color: Theme.PRIMARY,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   emptyMatchMessage: {
     marginTop: 4,
-    color: Theme.SUB_TEXT_COLOR,
+    color: '#5A6D65',
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
+    marginBottom: 10,
   },
   emptyMatchActions: {
     width: '100%',
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 7,
-    marginTop: 12,
+    gap: 10,
+    marginTop: 6,
   },
+  actionContent: { minHeight: 44 },
   emptyOutlinedButton: {
     flex: 1,
-    borderColor: Theme.PRIMARY,
-    borderRadius: 11,
+    borderColor: '#AABDB3',
+    borderRadius: 24,
   },
   emptyContainedButton: {
     flex: 1,
-    borderRadius: 11,
+    borderRadius: 24,
   },
-  quickActionsMenu: { width: '100%', flexDirection: 'row', gap: 8 },
+  quickActionsMenu: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: '#E4E3D8',
+    borderRadius: 20,
+    backgroundColor: '#FFFEFA',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+  },
   stackedActions: { flexDirection: 'column' },
   quickActionButton: {
     flex: 1,
-    minHeight: 96,
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#E1E7DD',
-    backgroundColor: Theme.SURFACE,
+    paddingHorizontal: 4,
+    paddingVertical: 10,
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 10,
   },
+  quickActionRow: { flex: 0, flexDirection: 'row', paddingHorizontal: 14, gap: 14 },
   quickActionIcon: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Theme.PRIMARY_LIGHT,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -427,31 +479,26 @@ const styles = StyleSheet.create({
     color: Theme.PRIMARY,
     textAlign: 'center',
   },
-  searchArea: { fontSize: 13, color: Theme.SUB_TEXT_COLOR },
+  searchArea: { fontSize: 13, color: '#5A6D65' },
   inlineAction: {
-    minHeight: 44,
+    minHeight: 28,
     minWidth: 44,
+    marginVertical: -7,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
   },
   inlineActionText: {
     color: Theme.PRIMARY,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   nearbyMatchesRow: {
-    gap: 10,
-    paddingRight: 4,
+    gap: 12,
   },
   nearbyEmptyState: {
     width: '100%',
     alignItems: 'flex-start',
     paddingVertical: 4,
-  },
-  nearbyEmptyTitle: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 13,
-    fontWeight: '600',
   },
 });

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="160" height="220" viewBox="0 0 160 220">
+  <defs>
+    <clipPath id="fold">
+      <path d="M10 58L54 46L101 63L146 51V156L101 169L54 152L10 164Z"/>
+    </clipPath>
+    <g id="court">
+      <rect x="-13" y="-22" width="26" height="44" rx="2" fill="#216368"/>
+      <path d="M-10-19H10V19H-10ZM-7-19V19M7-19V19M-7-10H7M-7 10H7M0-10V10" fill="none" stroke="#dbffdb" stroke-width=".85"/>
+      <path d="M-12 0H12" stroke="#ffffed" stroke-width="1.6"/>
+    </g>
+    <g id="pin">
+      <ellipse cy="1" rx="11" ry="4" fill="#123b48" opacity=".32"/>
+      <path d="M0 0C-4-6-22-23-22-37A22 22 0 0 1 22-37C22-23 4-6 0 0" fill="#f07454"/>
+      <path d="M0 0C-4-6-22-23-22-37A22 22 0 0 1 6-58C21-51 18-36 14-28Z" fill="#ffa173"/>
+      <circle cy="-37" r="10.5" fill="#fff8df"/>
+      <circle cy="-37" r="6" fill="#174059"/>
+    </g>
+  </defs>
+  <circle cx="84" cy="111" r="72" fill="#4191ad" opacity=".21"/>
+  <g transform="translate(6 11) scale(.94) rotate(10 80 110)">
+    <path d="M10 58L54 46L101 63L146 51V156L101 169L54 152L10 164Z" transform="translate(2 7)" fill="#08263a" opacity=".6"/>
+    <g clip-path="url(#fold)">
+      <path fill="#a7ebc0" d="M10 40H146V175H10Z"/>
+      <path fill="#d8f898" d="M10 65L37 59L52 101L12 115ZM88 135L131 120L147 146V176H100Z"/>
+      <path d="M-4 146C54 144 55 104 99 105S141 98 164 76" fill="none" stroke="#67bed0" stroke-width="15"/>
+      <path d="M5 74L52 58L96 76L153 62M-1 118L58 95L96 112L155 92M20 42L70 168M112 50L149 169M54 134L109 151L152 138M75 50L67 100M79 142L91 170" fill="none" stroke="#fffbe1" stroke-width="4"/>
+      <use xlink:href="#court" transform="translate(30 89) rotate(-18)"/>
+      <use xlink:href="#court" transform="translate(124 134) rotate(-18)"/>
+      <path d="M54 40H101V170H54Z" fill="#126972" opacity=".22"/>
+      <path d="M101 57V171M54 47V155" stroke="#fff" opacity=".5"/>
+    </g>
+    <path d="M36 135C34 102 68 121 75 100S94 78 116 84" fill="none" stroke="#123c53" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 6"/>
+    <circle cx="36" cy="135" r="6" fill="#174059" stroke="#fffbe6" stroke-width="3"/>
+    <use xlink:href="#pin" transform="translate(116 84) rotate(-10)"/>
+    <use xlink:href="#pin" transform="translate(73 104) rotate(-10) scale(.54)"/>
+  </g>
+  <path fill="#ddf49b" d="M42 18Q43 28 50 29Q43 30 42 40Q41 30 34 29Q41 28 42 18M121 185Q122 192 127 193Q122 194 121 201Q120 194 115 193Q120 192 121 185"/>
+  <circle cx="56" cy="22" r="2" fill="#ffa173"/>
+  <circle cx="136" cy="185" r="2.5" fill="#8fdfc5"/>
+</svg>

@@ -41,6 +41,13 @@ function setup(records = [], serverError) {
       if (name === 'firebase/firestore') return firestore;
       if (name === '../firebase') return { Database: {} };
       if (name === '../authService') return { authService: {} };
+      // These dependencies are used by discovery and creation, outside getMatchesForUser.
+      if (
+        name === '../../navigation/screens/onboarding/onboardingPreferences' ||
+        name === './nearbyMatches' ||
+        name === '../ratings'
+      )
+        return {};
       assert.equal(name, '../errorService');
       return {
         SwingBadRequestError: Error,

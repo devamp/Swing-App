@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useReduceMotion } from '../hooks/useReduceMotion';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Theme from '../theme';
 
 export type MatchActionFeedback = { sequence: number; action: 'join' | 'leave' };
@@ -32,20 +33,7 @@ export default function MatchActionAnimation({
   const scale = useRef(new Animated.Value(1)).current;
   const burst = useRef(new Animated.Value(1)).current;
   const lastSequence = useRef<number | undefined>(undefined);
-  // Avoid playing motion before the device preference has loaded.
-  const [reduceMotion, setReduceMotion] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (active) setReduceMotion(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (!feedback || isPending || lastSequence.current === feedback.sequence) return;

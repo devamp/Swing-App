@@ -73,7 +73,6 @@ export type MatchActivity = {
 export type PlayerProfile = {
   location?: string;
   availabilityStatus?: string;
-  bio?: string;
   sports?: Partial<Record<ProfileSport, ProfileSkillLevel>>;
   preferredGameType?: PreferredGameType;
   playStyle?: ProfilePlayStyle;

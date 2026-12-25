@@ -1,9 +1,8 @@
-import { MatchRatings, ratingsAccessibilitySuffix } from '../../../components/MatchRatings';
+import OnboardingMatchCard from '../../../components/OnboardingMatchCard';
 import type { StaticScreenProps } from '@react-navigation/core';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Animated,
-  Easing,
+  useWindowDimensions,
   View,
   Text,
   StyleSheet,
@@ -16,12 +15,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { StackActions, useNavigation, useRoute } from '@react-navigation/native';
 import PlayerSearchLoader from '../../../components/PlayerSearchLoader';
-import type {
-  OnboardingMatchedPlayerDetails,
-  OnboardingMatchPreferencesParams,
-} from './OnboardingFlowTypes';
+import type { OnboardingMatchPreferencesParams } from './OnboardingFlowTypes';
 import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
-import { getPlayerInitials } from '../../../utils';
+import { courtCoordinate } from '../../../data/playMap';
+import { useMapAccessibility } from '../../../hooks/usePlayMapAppearance';
+import {
+  getMatchDistance,
+  getSportLabel,
+  getVisibleMatches,
+  toPlayerDetails,
+} from './onboardingResults';
 import { useQuery } from '@tanstack/react-query';
 import { matchService } from '../../../services';
 import type { DBMatch } from '../../../services/matchService/types';
@@ -33,167 +36,21 @@ export type OnboardingMatchedPlayersParams = OnboardingMatchPreferencesParams & 
 
 type OnboardingMatchedPlayersProps = StaticScreenProps<OnboardingMatchedPlayersParams>;
 
-const MINIMUM_MAP_DELTA = 0.05;
-const MAP_PADDING_MULTIPLIER = 1.3;
 const MINIMUM_SEARCH_DURATION_MS = 3000;
+const GUTTER = 20;
+const CARD_GAP = 12;
+const PIN_SIZE = 42;
 
-function getInitialMapRegion(
-  matches: DBMatch[],
-  fallbackCenter: Pick<Region, 'latitude' | 'longitude'>,
-): Region {
-  const playerLocations = matches.flatMap((match) => {
-    const coordinate = getMatchCoordinate(match);
-    return coordinate ? [coordinate] : [];
-  });
-
-  if (!playerLocations.length) {
-    return {
-      ...fallbackCenter,
-      latitudeDelta: MINIMUM_MAP_DELTA,
-      longitudeDelta: MINIMUM_MAP_DELTA,
-    };
-  }
-
-  const latitude =
-    playerLocations.reduce((total, location) => total + location.latitude, 0) /
-    playerLocations.length;
-  const longitude =
-    playerLocations.reduce((total, location) => total + location.longitude, 0) /
-    playerLocations.length;
-
-  const latitudeDelta =
-    Math.max(...playerLocations.map((location) => Math.abs(location.latitude - latitude))) *
-    2 *
-    MAP_PADDING_MULTIPLIER;
-  const longitudeDelta =
-    Math.max(...playerLocations.map((location) => Math.abs(location.longitude - longitude))) *
-    2 *
-    MAP_PADDING_MULTIPLIER;
-
-  return {
-    latitude,
-    longitude,
-    latitudeDelta: Math.max(latitudeDelta, MINIMUM_MAP_DELTA),
-    longitudeDelta: Math.max(longitudeDelta, MINIMUM_MAP_DELTA),
-  };
-}
-
-function getMatchCoordinate(match: DBMatch): Pick<Region, 'latitude' | 'longitude'> | null {
-  const latitude =
-    match.matchCourtLocation.courtLocation?.latitude ?? match.matchCourtLocation.latitude;
-  const longitude =
-    match.matchCourtLocation.courtLocation?.longitude ?? match.matchCourtLocation.longitude;
-
-  return typeof latitude === 'number' &&
-    Number.isFinite(latitude) &&
-    typeof longitude === 'number' &&
-    Number.isFinite(longitude)
-    ? { latitude, longitude }
-    : null;
-}
-
-function getMatchId(match: DBMatch) {
-  return match.id;
-}
-
-function getSportLabel(match: DBMatch): OnboardingMatchedPlayerDetails['sport'] {
-  return match.sport === 'tennis' ? 'Tennis' : 'Pickleball';
-}
-
-function getSkillLevelLabel(
-  match: DBMatch,
-): OnboardingMatchedPlayerDetails['matchDetails']['skillLevel'] {
-  if (match.skillLevel === 'any') return 'All levels';
-  return `${match.skillLevel.charAt(0).toUpperCase()}${match.skillLevel.slice(1)}` as OnboardingMatchedPlayerDetails['matchDetails']['skillLevel'];
-}
-
-function getDistanceLabel(match: DBMatch) {
-  const distance = match.matchCourtLocation.distanceMiles;
-  return distance == null ? 'Distance unavailable' : `${distance.toFixed(1)} mi away`;
-}
-
-function getStartLabels(match: DBMatch) {
-  const startsAt = match.startsAt.toDate();
-  return {
-    date: startsAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-    time: startsAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-  };
-}
-
-function toPlayerDetails(
-  match: DBMatch,
-  fallbackCenter: Pick<Region, 'latitude' | 'longitude'>,
-): OnboardingMatchedPlayerDetails {
-  const coordinate = getMatchCoordinate(match) ?? fallbackCenter;
-  const startsAt = getStartLabels(match);
-  const courtType = match.matchCourtLocation.courtType;
-
-  return {
-    id: getMatchId(match),
-    name: match.hostName,
-    sport: getSportLabel(match),
-    matchDetails: {
-      ...coordinate,
-      userId: match.userId,
-      members: match.members,
-      ratings: match.ratings,
-      distance: getDistanceLabel(match),
-      gameType: match.gameType as OnboardingMatchedPlayerDetails['matchDetails']['gameType'],
-      locationName: match.matchCourtLocation.name,
-      numPlayers: match.playersNeeded,
-      playDate: startsAt.date,
-      playTime: startsAt.time,
-      skillLevel: getSkillLevelLabel(match),
-      courtType:
-        courtType === 'public_indoor'
-          ? 'Indoor'
-          : courtType === 'public_outdoor'
-            ? 'Outdoor'
-            : undefined,
-    },
-  };
-}
-
-function BreathingStatusDot() {
-  const progress = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(progress, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(progress, {
-          toValue: 0,
-          duration: 1200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-    );
-
-    animation.start();
-    return () => animation.stop();
-  }, [progress]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.statusDot,
-        {
-          opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-          transform: [
-            { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.2] }) },
-          ],
-        },
-      ]}
-    />
+// Fan out games at the same court without changing their geographic coordinates.
+function markerAnchor(index: number, coordinates: Pick<Region, 'latitude' | 'longitude'>[]) {
+  const point = coordinates[index];
+  const siblings = coordinates.flatMap((other, i) =>
+    other.latitude === point.latitude && other.longitude === point.longitude ? [i] : [],
   );
+  if (siblings.length === 1) return { x: 0.5, y: 0.5 };
+  const position = siblings.indexOf(index);
+  if (siblings.length === 2) return { x: 1 - position, y: 0.5 };
+  return position === 0 ? { x: 0.5, y: 1 } : { x: 2 - position, y: 0 };
 }
 
 export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProps) {
@@ -203,7 +60,11 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   const skipSearchDelay = route.params.skipSearchDelay ?? false;
   const navigation = useNavigation();
   const [hasMinimumSearchTimeElapsed, setHasMinimumSearchTimeElapsed] = useState(skipSearchDelay);
-  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
+  const { width, height } = useWindowDimensions();
+  const { reduceMotion } = useMapAccessibility();
+  const [carouselWidth, setCarouselWidth] = useState(width);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const cardsRef = useRef<ScrollView>(null);
   const mapRef = useRef<MapView>(null);
   const params = useMemo(() => {
     const { skipSearchDelay: _skipSearchDelay, ...preferences } = route.params;
@@ -254,27 +115,45 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   const showLoader =
     !hasMinimumSearchTimeElapsed || isPending || isFetching || (isSuccess && !matches.length);
 
+  const visibleMatches = getVisibleMatches(matches);
   const mapCenter = getSavedSearchCenter(searchArea) ?? { latitude: 0, longitude: 0 };
-  const initialMapRegion = getInitialMapRegion(matches, mapCenter);
+  const coordinates = visibleMatches.map(
+    (match) => courtCoordinate(match.matchCourtLocation) ?? mapCenter,
+  );
+  const first = coordinates[0] ?? mapCenter;
+  const overview = { ...first, latitudeDelta: 0.025, longitudeDelta: 0.025 };
+  const hasMultiple = visibleMatches.length > 1;
+  const cardWidth = carouselWidth - GUTTER * 2 - (hasMultiple ? 16 : 0);
+  const stride = cardWidth + CARD_GAP;
 
-  const selectMatch = (match: DBMatch) => {
-    const coordinate = getMatchCoordinate(match) ?? mapCenter;
-
-    setSelectedMatchId(getMatchId(match));
-    mapRef.current?.animateCamera({ center: coordinate }, { duration: 350 });
-  };
-
-  const handleMatchCardPress = (match: DBMatch) => {
-    if (selectedMatchId === getMatchId(match)) {
-      navigation.navigate('OnboardingPlayerDetails', {
-        ...params,
-        ...toPlayerDetails(match, mapCenter),
+  const showOverview = (animated: boolean) => {
+    if (
+      coordinates.some(
+        (point) => point.latitude !== first.latitude || point.longitude !== first.longitude,
+      )
+    ) {
+      mapRef.current?.fitToCoordinates(coordinates, {
+        animated,
+        edgePadding: { top: 50, right: 50, bottom: 50, left: 50 },
       });
-      return;
+    } else {
+      mapRef.current?.animateToRegion(overview, animated ? 300 : 0);
     }
-
-    selectMatch(match);
   };
+
+  const selectMatch = (index: number) => {
+    setSelectedIndex(index);
+    mapRef.current?.animateToRegion(
+      { ...coordinates[index], latitudeDelta: 0.008, longitudeDelta: 0.008 },
+      reduceMotion ? 0 : 300,
+    );
+  };
+
+  useEffect(() => {
+    if (selectedIndex !== null) {
+      cardsRef.current?.scrollTo({ x: selectedIndex * stride, animated: !reduceMotion });
+    }
+  }, [selectedIndex, stride, reduceMotion]);
 
   return (
     <SafeAreaView style={Theme.styles.appContainer} edges={showLoader ? [] : undefined}>
@@ -303,184 +182,159 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <Pressable
-            onPress={() => navigation.goBack()}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            hitSlop={10}
-            style={Theme.styles.backButton}
-          >
-            <MaterialCommunityIcons name="arrow-left" size={24} color={Theme.TEXT} />
-          </Pressable>
-
           <View style={styles.hero}>
-            <View style={styles.resultBadge}>
-              <BreathingStatusDot />
-              <Text style={styles.resultBadgeText}>
-                {matches.length} {matches.length === 1 ? 'match' : 'matches'} found
-              </Text>
+            <View style={styles.topRow}>
+              <Pressable
+                onPress={() => navigation.goBack()}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+                hitSlop={10}
+                style={[Theme.styles.backButton, styles.backButton]}
+              >
+                <MaterialCommunityIcons name="arrow-left" size={24} color={Theme.PRIMARY} />
+              </Pressable>
+              <View style={styles.resultBadge}>
+                <View style={styles.statusDot} />
+                <Text style={styles.resultBadgeText}>
+                  {visibleMatches.length} {hasMultiple ? 'matches' : 'match'} found
+                </Text>
+              </View>
             </View>
-            <Text style={styles.screenTitle}>
+            <Text style={styles.screenTitle} accessibilityRole="header">
               Matches near {searchArea.type === 'Current' ? 'you' : searchArea.label}
             </Text>
-            <Text style={styles.screenSubtitle}>
-              Pick a match to preview it on the map, then view the details when you're ready.
-            </Text>
-            <View style={styles.filterRow}>
-              <View style={styles.filterPill}>
-                <MaterialCommunityIcons
-                  name={sport === 'Pickleball' ? 'table-tennis' : 'tennis'}
-                  size={15}
-                  color={Theme.PRIMARY}
-                />
-                <Text style={styles.filterText}>{sport === 'Both' ? 'Both sports' : sport}</Text>
-              </View>
-              <View style={styles.filterPill}>
-                <MaterialCommunityIcons name="trending-up" size={15} color={Theme.PRIMARY} />
-                <Text style={styles.filterText}>{route.params.skillLevel}</Text>
-              </View>
-              <View style={styles.filterPill}>
-                <Text style={styles.filterText}>{params.playStyles.join(' & ')}</Text>
-              </View>
-            </View>
+            <Text style={styles.screenSubtitle}>Tap a pin or card to preview a match.</Text>
           </View>
 
-          <View style={styles.mapContainer}>
+          <View
+            style={[styles.mapContainer, { height: Math.min(276, Math.max(190, height * 0.28)) }]}
+          >
             <MapView
               ref={mapRef}
-              style={styles.map}
-              initialRegion={initialMapRegion}
+              style={StyleSheet.absoluteFill}
+              initialRegion={overview}
+              onMapReady={() => {
+                if (selectedIndex === null) showOverview(false);
+                else selectMatch(selectedIndex);
+              }}
               showsUserLocation={searchArea.type === 'Current'}
+              showsMyLocationButton={false}
+              moveOnMarkerPress={false}
+              toolbarEnabled={false}
+              rotateEnabled={false}
+              pitchEnabled={false}
               provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
               loadingEnabled
               loadingIndicatorColor={Theme.PRIMARY}
             >
-              {matches.map((match) => {
-                const matchId = getMatchId(match);
-                const coordinate = getMatchCoordinate(match) ?? mapCenter;
-                const sportLabel = getSportLabel(match);
-
+              {visibleMatches.map((match, index) => {
+                const selected = selectedIndex === index;
+                const anchor = markerAnchor(index, coordinates);
                 return (
                   <Marker
-                    key={matchId}
-                    coordinate={coordinate}
-                    title={match.matchCourtLocation.name}
-                    description={`${sportLabel} - ${getDistanceLabel(match)}`}
-                    onPress={() => selectMatch(match)}
-                    zIndex={selectedMatchId === matchId ? 1 : 0}
+                    key={match.id}
+                    coordinate={coordinates[index]}
+                    anchor={anchor}
+                    centerOffset={{
+                      x: (0.5 - anchor.x) * PIN_SIZE,
+                      y: (0.5 - anchor.y) * PIN_SIZE,
+                    }}
+                    accessibilityLabel={`Match ${index + 1}, ${getSportLabel(match)} at ${match.matchCourtLocation.name}`}
+                    onPress={() => selectMatch(index)}
+                    zIndex={selected ? 1 : 0}
                   >
-                    <View
-                      style={[
-                        styles.playerMarker,
-                        selectedMatchId === matchId && styles.selectedPlayerMarker,
-                      ]}
-                    >
+                    <View style={[styles.marker, selected && styles.selectedMarker]}>
                       <Text
-                        style={[
-                          styles.playerMarkerText,
-                          selectedMatchId === matchId && styles.selectedPlayerMarkerText,
-                        ]}
+                        maxFontSizeMultiplier={1.4}
+                        style={[styles.markerText, selected && styles.selectedMarkerText]}
                       >
-                        {getPlayerInitials(match.hostName)}
+                        {index + 1}
                       </Text>
                     </View>
                   </Marker>
                 );
               })}
             </MapView>
+            {selectedIndex !== null && (
+              <Pressable
+                style={styles.overviewButton}
+                accessibilityRole="button"
+                accessibilityLabel="Show all matches on map"
+                onPress={() => {
+                  setSelectedIndex(null);
+                  cardsRef.current?.scrollTo({ x: 0, animated: !reduceMotion });
+                  showOverview(!reduceMotion);
+                }}
+              >
+                <MaterialCommunityIcons
+                  name="fit-to-screen-outline"
+                  size={22}
+                  color={Theme.PRIMARY}
+                />
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.listHeader}>
-            <Text style={styles.sectionTitle}>Available matches</Text>
-            <Text style={styles.listHint}>Tap twice for details</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header">
+              Available matches
+            </Text>
+            {hasMultiple && (
+              <View style={styles.pagination}>
+                {visibleMatches.map((match, index) => (
+                  <View
+                    key={match.id}
+                    style={[styles.pageDot, index === (selectedIndex ?? 0) && styles.activePage]}
+                  />
+                ))}
+              </View>
+            )}
           </View>
 
-          {matches.map((match) => {
-            const matchId = getMatchId(match);
-            const isSelected = selectedMatchId === matchId;
-            const sportLabel = getSportLabel(match);
-            const startsAt = getStartLabels(match);
+          <Text style={styles.listHint}>
+            {selectedIndex === null
+              ? 'Tap a card once to select it, then again for details.'
+              : 'Tap the highlighted card to view details.'}
+          </Text>
 
-            return (
-              <Pressable
-                key={matchId}
-                onPress={() => handleMatchCardPress(match)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                accessibilityLabel={
-                  isSelected
-                    ? `View details for the match at ${match.matchCourtLocation.name}${ratingsAccessibilitySuffix(match)}`
-                    : `Select the match at ${match.matchCourtLocation.name}${ratingsAccessibilitySuffix(match)}`
-                }
-                style={({ pressed }) => [
-                  styles.matchCard,
-                  isSelected && styles.selectedMatchCard,
-                  pressed && styles.pressedCard,
-                ]}
-              >
-                <View style={[styles.playerAvatar, isSelected && styles.selectedPlayerAvatar]}>
-                  <Text
-                    style={[styles.playerAvatarText, isSelected && styles.selectedPlayerAvatarText]}
-                  >
-                    {getPlayerInitials(match.hostName)}
-                  </Text>
-                </View>
-
-                <View style={styles.matchInfo}>
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.sportBadge}>
-                      <MaterialCommunityIcons
-                        name={match.sport === 'tennis' ? 'tennis' : 'table-tennis'}
-                        size={13}
-                        color={Theme.PRIMARY}
-                      />
-                      <Text style={styles.sportBadgeText}>
-                        {sportLabel} · {match.gameType}
-                      </Text>
-                    </View>
-                    <Text style={styles.distanceText}>{getDistanceLabel(match)}</Text>
-                  </View>
-
-                  <Text style={styles.venueName} numberOfLines={1}>
-                    {match.matchCourtLocation.name || 'Location shared later'}
-                  </Text>
-
-                  <View style={styles.locationDetails}>
-                    <MaterialCommunityIcons
-                      name="calendar-blank-outline"
-                      size={14}
-                      color={Theme.PRIMARY}
-                    />
-                    <Text style={styles.matchDetails}>{startsAt.date}</Text>
-                    <View style={styles.metaDot} />
-                    <MaterialCommunityIcons name="clock-outline" size={14} color={Theme.PRIMARY} />
-                    <Text style={styles.matchDetails}>{startsAt.time}</Text>
-                  </View>
-
-                  <MatchRatings match={match} />
-                  <View style={styles.hostRow}>
-                    <Text style={styles.hostText}>
-                      {match.playersNeeded} {match.playersNeeded === 1 ? 'player' : 'players'}{' '}
-                      needed
-                    </Text>
-                    <View style={styles.skillPill}>
-                      <Text style={styles.skillText}>{getSkillLevelLabel(match)}</Text>
-                    </View>
-                  </View>
-                </View>
-
-                <View
-                  style={[styles.chevronContainer, isSelected && styles.selectedChevronContainer]}
-                >
-                  <MaterialCommunityIcons
-                    name={isSelected ? 'arrow-right' : 'chevron-right'}
-                    size={20}
-                    color={isSelected ? Theme.SURFACE : Theme.PRIMARY}
+          <ScrollView
+            ref={cardsRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            decelerationRate="fast"
+            snapToInterval={stride}
+            disableIntervalMomentum
+            contentContainerStyle={[
+              styles.cards,
+              { paddingRight: carouselWidth - cardWidth - GUTTER },
+            ]}
+            onLayout={(event) => setCarouselWidth(event.nativeEvent.layout.width)}
+            onMomentumScrollEnd={(event) => {
+              const index = Math.round(event.nativeEvent.contentOffset.x / stride);
+              if (visibleMatches[index] && index !== (selectedIndex ?? 0)) selectMatch(index);
+            }}
+          >
+            {visibleMatches.map((match, index) => {
+              const distance = getMatchDistance(match, searchArea);
+              return (
+                <View key={match.id} style={{ width: cardWidth }}>
+                  <OnboardingMatchCard
+                    match={match}
+                    number={index + 1}
+                    selected={selectedIndex === index}
+                    distance={distance}
+                    onSelect={() => selectMatch(index)}
+                    onViewDetails={() =>
+                      navigation.navigate('OnboardingPlayerDetails', {
+                        ...params,
+                        ...toPlayerDetails(match, coordinates[index], distance),
+                      })
+                    }
                   />
                 </View>
-              </Pressable>
-            );
-          })}
+              );
+            })}
+          </ScrollView>
         </ScrollView>
       )}
     </SafeAreaView>
@@ -488,109 +342,96 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 28,
-  },
-  hero: {
-    marginTop: 14,
-    marginBottom: 18,
-  },
-  resultBadge: {
-    alignSelf: 'flex-start',
+  scrollContent: { paddingTop: 8, paddingBottom: 16 },
+  hero: { paddingHorizontal: GUTTER, marginBottom: 18 },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
+    justifyContent: 'space-between',
+    marginBottom: 16,
+    gap: 12,
+  },
+  backButton: { marginBottom: 0 },
+  resultBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: 8,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#E8F6F0',
-    marginBottom: 10,
+    backgroundColor: '#E0F2E5',
   },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#29966F',
-  },
-  resultBadgeText: {
-    color: '#247A5C',
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#218150' },
+  resultBadgeText: { fontSize: 12, fontWeight: '700', color: Theme.PRIMARY, flexShrink: 1 },
   screenTitle: {
-    color: Theme.TEXT,
-    fontSize: 28,
+    color: Theme.PRIMARY,
+    fontSize: 24,
     lineHeight: 34,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.8,
   },
   screenSubtitle: {
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 14,
     lineHeight: 20,
-    marginTop: 6,
+    marginTop: 5,
   },
-  filterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 14,
-  },
-  filterPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  filterText: {
-    color: Theme.PRIMARY,
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  filterText: { color: Theme.PRIMARY, fontSize: 14, fontWeight: '700' },
   mapContainer: {
-    height: 260,
-    borderRadius: 18,
+    marginHorizontal: GUTTER,
+    borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: Theme.PRIMARY_BORDER,
-    shadowColor: Theme.TEXT,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 1,
+    backgroundColor: Theme.PRIMARY_LIGHT,
   },
-  map: {
-    width: '100%',
-    height: '100%',
+  overviewButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Theme.SURFACE,
+    borderColor: Theme.PRIMARY_BORDER,
+    borderWidth: 1,
   },
   listHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 24,
-    marginBottom: 12,
+    marginHorizontal: GUTTER,
+    marginTop: 20,
+    marginBottom: 4,
+    gap: 12,
   },
   sectionTitle: {
-    color: Theme.TEXT,
-    fontSize: 19,
+    color: Theme.PRIMARY,
+    fontSize: 22,
     fontWeight: '800',
+    letterSpacing: -0.4,
+    flexShrink: 1,
   },
   listHint: {
+    marginHorizontal: GUTTER,
+    marginBottom: 5,
     color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
   },
-  playerMarker: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+  pagination: { flexDirection: 'row', gap: 5 },
+  pageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#B7CAC3' },
+  activePage: { width: 20, backgroundColor: Theme.PRIMARY },
+  marker: {
+    width: PIN_SIZE,
+    height: PIN_SIZE,
+    borderRadius: PIN_SIZE / 2,
     borderWidth: 3,
     borderColor: Theme.SURFACE,
-    backgroundColor: Theme.PRIMARY_LIGHT,
+    backgroundColor: Theme.PRIMARY,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: Theme.TEXT,
@@ -599,44 +440,10 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 4,
   },
-
-  selectedPlayerMarker: {
-    borderColor: Theme.SURFACE,
-    backgroundColor: Theme.PRIMARY,
-  },
-
-  playerMarkerText: {
-    color: Theme.PRIMARY,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-
-  selectedPlayerMarkerText: {
-    color: Theme.SURFACE,
-  },
-
-  playerAvatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    marginTop: 2,
-  },
-  selectedPlayerAvatar: {
-    backgroundColor: Theme.PRIMARY,
-  },
-  playerAvatarText: {
-    color: Theme.PRIMARY,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  selectedPlayerAvatarText: {
-    color: Theme.SURFACE,
-  },
-
+  selectedMarker: { borderColor: Theme.PRIMARY, backgroundColor: '#DFF599' },
+  markerText: { color: Theme.SURFACE, fontSize: 17, fontWeight: '800' },
+  selectedMarkerText: { color: Theme.PRIMARY },
+  cards: { paddingLeft: GUTTER, paddingTop: 8, paddingBottom: 16, gap: CARD_GAP },
   loadingContainer: {
     flex: 1,
     width: '100%',
@@ -653,127 +460,5 @@ const styles = StyleSheet.create({
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 14,
     fontWeight: '500',
-  },
-
-  matchCard: {
-    backgroundColor: Theme.SURFACE,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Theme.PRIMARY_BORDER,
-    padding: 15,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    width: '100%',
-    shadowColor: Theme.TEXT,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-
-  selectedMatchCard: {
-    backgroundColor: Theme.PRIMARY_LIGHT,
-    borderColor: Theme.PRIMARY,
-    borderWidth: 2,
-    padding: 14,
-  },
-  pressedCard: {
-    opacity: 0.75,
-  },
-
-  matchInfo: {
-    flex: 1,
-    justifyContent: 'center',
-    marginLeft: 12,
-    marginRight: 8,
-  },
-  cardTopRow: {
-    flexWrap: 'wrap',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 7,
-  },
-  sportBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  sportBadgeText: {
-    color: Theme.PRIMARY,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  distanceText: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  venueName: {
-    color: Theme.TEXT,
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 6,
-  },
-
-  matchDetails: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-
-  locationDetails: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#9AA4A4',
-    marginHorizontal: 2,
-  },
-  hostRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 10,
-  },
-  hostText: {
-    flex: 1,
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-  },
-  skillPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  skillText: {
-    color: Theme.PRIMARY,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-
-  chevronContainer: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  selectedChevronContainer: {
-    backgroundColor: Theme.PRIMARY,
   },
 });

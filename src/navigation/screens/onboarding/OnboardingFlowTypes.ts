@@ -1,4 +1,3 @@
-import type { DBMatch } from '../../../services/matchService/types';
 import type { ProfileSkillLevel } from '../../../types';
 
 export type SportPreference = 'Tennis' | 'Pickleball' | 'Both';
@@ -23,15 +22,9 @@ export type AvailabilityPreference = 'Morning' | 'Afternoon' | 'Evening' | 'Week
 
 export type PlayStyle = 'Singles' | 'Doubles';
 
-export type OnboardingSportParams = {
+export type OnboardingMatchPreferencesParams = {
   selectedSport: SportPreference;
-};
-
-export type OnboardingLocationParams = OnboardingSportParams & {
   searchCriteria: SearchCriteria;
-};
-
-export type OnboardingMatchPreferencesParams = OnboardingLocationParams & {
   skillLevel: ProfileSkillLevel;
   ustaRating?: number;
   utrRating?: number;
@@ -41,20 +34,19 @@ export type OnboardingMatchPreferencesParams = OnboardingLocationParams & {
 };
 
 export type MatchDetails = {
+  matchName?: string;
   courtType?: 'Indoor' | 'Outdoor';
-  distance: string;
-  gameType?: PlayStyle | 'Open Play';
-  userId: string;
-  ratings?: DBMatch['ratings'];
+  distance?: string;
+  gameType: string;
+  hostRating?: string;
   latitude: number;
   longitude: number;
-  numPlayers: number;
-  playDate?: string;
-  playerStatus?: 'Confirmed' | 'Pending';
-  skillLevel: SkillLevel;
-  members?: string[];
+  playersJoined: number;
+  playersNeeded: number;
+  playDate: string;
+  playTime: string;
+  skillLevel: string;
   locationName?: string;
-  playTime?: string;
 };
 
 export type OnboardingMatchedPlayerDetails = {

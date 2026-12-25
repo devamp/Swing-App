@@ -5,9 +5,16 @@ import { OnboardingMatchPreferencesParams } from '../navigation/screens/onboardi
 import { SignUpCredentials, User } from '../types';
 import { Auth, Database, Storage } from './firebase';
 import type { Sport } from '../types';
-import { getSportRating, ratingFields, validRating, type Rating } from './ratings';
+import {
+  getSportRating,
+  ratingFields,
+  validRating,
+  type Rating,
+  type RatingChanges,
+} from './ratings';
 import {
   deleteDoc,
+  deleteField,
   doc,
   runTransaction,
   setDoc,
@@ -103,7 +110,25 @@ class UserService {
     }
   }
 
-  async updateProfile(userId: string, profile: PlayerProfileUpdate): Promise<void> {
+  async updateProfile(
+    userId: string,
+    profile: PlayerProfileUpdate,
+    ratings: RatingChanges = {},
+  ): Promise<void> {
+    if (!userId || Auth.currentUser?.uid !== userId)
+      throw new SwingBadRequestError('Please sign in to save your profile.');
+    const preferences: Record<string, number | ReturnType<typeof deleteField>> = {};
+    for (const system of ['USTA', 'UTR', 'DUPR'] as const) {
+      const value = ratings[system];
+      if (value === undefined) continue;
+      if (
+        value !== null &&
+        !validRating({ system, value }, system === 'DUPR' ? 'pickleball' : 'tennis')
+      ) {
+        throw new SwingBadRequestError('Check your rating before saving.');
+      }
+      preferences[ratingFields[system]] = value ?? deleteField();
+    }
     const { displayName, ...profileFields } = profile;
 
     try {
@@ -112,6 +137,7 @@ class UserService {
         {
           username: displayName,
           profile: profileFields,
+          ...(Object.keys(preferences).length ? { onboardingPreferences: preferences } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true },

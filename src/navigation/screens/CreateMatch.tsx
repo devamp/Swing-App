@@ -1,7 +1,12 @@
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import * as Location from 'expo-location';
+import { useNavigation } from '@react-navigation/native';
+import { courtCoordinate as getCourtCoordinate, courtKey } from '../../data/playMap';
+import {
+  COURT_LIMIT_MILES,
+  nearbyCreationCourts,
+  resolveCourtCenter,
+} from '../../services/createMatchCourts';
 import {
   useCallback,
   useEffect,
@@ -35,7 +40,7 @@ import { UpcomingMatchCard } from '../../components/MatchCards';
 import { useToast } from '../../components/ToastProvider';
 import Theme from '../../theme';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { authService, courtService, matchService, SwingError } from '../../services';
+import { authService, courtService, matchService, SwingError, userService } from '../../services';
 import type { CourtLocation, CourtType, SkillLevel, Sport } from '../../types';
 import { CreateMatchForm } from '../../services/matchService/types';
 import { distanceMiles } from '../../services/distance';
@@ -63,31 +68,12 @@ const GAME_TYPES = [
   { value: 'Open Play', label: 'Open Play', icon: 'swap-horizontal' },
 ] as const;
 
-const FEATURED_COURT_COUNT = 3;
 const DEFAULT_COURT_REGION: Region = {
   latitude: 45.51512,
   longitude: -122.67948,
   latitudeDelta: 0.14,
   longitudeDelta: 0.14,
 };
-
-function getCourtCoordinate(court: CourtLocation): LatLng | null {
-  const latitude = court.courtLocation?.latitude ?? court.latitude;
-  const longitude = court.courtLocation?.longitude ?? court.longitude;
-
-  if (
-    typeof latitude !== 'number' ||
-    !Number.isFinite(latitude) ||
-    Math.abs(latitude) > 90 ||
-    typeof longitude !== 'number' ||
-    !Number.isFinite(longitude) ||
-    Math.abs(longitude) > 180
-  ) {
-    return null;
-  }
-
-  return { latitude, longitude };
-}
 
 function getCourtDistance(court: CourtLocation, userLocation: LatLng | null) {
   const coordinate = getCourtCoordinate(court);
@@ -610,83 +596,45 @@ export function CreateMatch() {
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const courtMapRef = useRef<MapView>(null);
-  const [form, setForm] = useState<CreateMatchForm>(INITIAL_FORM);
-  const hostRating = useMatchRating(form.sport);
+  const [draftForm, setForm] = useState<CreateMatchForm>(INITIAL_FORM);
+  const hostRating = useMatchRating(draftForm.sport);
   const rating = hostRating.saved ?? hostRating.draft ?? null;
   const [dateModalVisible, setDateModalVisible] = useState(false);
   const [timeModalVisible, setTimeModalVisible] = useState(false);
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [courtSearchQuery, setCourtSearchQuery] = useState('');
   const [courtSuggestionsVisible, setCourtSuggestionsVisible] = useState(false);
-  const [draftCourtLocation, setDraftCourtLocation] = useState<CourtLocation | null>(null);
+  const [pendingCourt, setPendingCourt] = useState<CourtLocation | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
-  const [locationStatus, setLocationStatus] = useState('Finding your location…');
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      setUserLocation(null);
-      setLocationStatus('Finding your location…');
-
-      async function locateUser() {
-        try {
-          const permission = await Location.requestForegroundPermissionsAsync();
-          if (!active) return;
-          if (!permission.granted) {
-            setLocationStatus(
-              'Allow location access in Settings to see distances and nearby courts first.',
-            );
-            return;
-          }
-
-          const position = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-          if (!active) return;
-          setUserLocation({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-          });
-          setLocationStatus('Closest courts first · Distances from your current location');
-        } catch {
-          if (active)
-            setLocationStatus('Current location unavailable. Court distances cannot be shown.');
-        }
-      }
-
-      void locateUser();
-      return () => {
-        active = false;
-      };
-    }, []),
-  );
-
-  const { data: loadedCourts = [] } = useQuery<CourtLocation[]>({
+  const userId = hostRating.userId;
+  const centerQuery = useQuery({
+    queryKey: ['createMatchCenter', userId],
+    queryFn: async ({ signal }) =>
+      resolveCourtCenter(userId ? await userService.getSearchCenter(userId) : null, signal),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const courtsQuery = useQuery({
     queryKey: ['loadCourts'],
     queryFn: courtService.loadCourts,
   });
-
-  const courtLocations = useMemo(
-    () =>
-      loadedCourts.map((court) => ({
-        ...court,
-        distanceMiles: getCourtDistance(court, userLocation),
-      })),
-    [loadedCourts, userLocation],
-  );
-
+  const userLocation = centerQuery.data ?? null;
   const sortedCourtLocations = useMemo(
     () =>
-      [...courtLocations].sort((firstCourt, secondCourt) => {
-        const distanceDifference =
-          (firstCourt.distanceMiles ?? Number.POSITIVE_INFINITY) -
-          (secondCourt.distanceMiles ?? Number.POSITIVE_INFINITY);
-
-        return distanceDifference || firstCourt.name.localeCompare(secondCourt.name);
-      }),
-    [courtLocations],
+      userLocation && courtsQuery.data ? nearbyCreationCourts(courtsQuery.data, userLocation) : [],
+    [courtsQuery.data, userLocation],
   );
+  // A refetch can remove or relocate a previously selected court.
+  const resolveSelection = (selection: CourtLocation | null) =>
+    selection
+      ? (sortedCourtLocations.find((court) => courtKey(court) === courtKey(selection)) ?? null)
+      : null;
+  const draftCourtLocation = resolveSelection(pendingCourt);
+  const form = { ...draftForm, location: resolveSelection(draftForm.location) };
+  const loadingCourts = centerQuery.isPending || courtsQuery.isPending;
+  const loadFailed =
+    (centerQuery.isError && !userLocation) || (courtsQuery.isError && !courtsQuery.data);
+  const areaDescription = `within ${COURT_LIMIT_MILES} miles of ${userLocation?.label ?? 'your location'}`;
 
   const visibleCourtLocations = useMemo(() => {
     const normalizedQuery = courtSearchQuery.trim().toLocaleLowerCase();
@@ -702,22 +650,14 @@ export function CreateMatch() {
     );
   }, [courtSearchQuery, sortedCourtLocations]);
 
-  const mappedCourtLocations = useMemo(
-    () =>
-      (courtSearchQuery.trim() ? visibleCourtLocations : sortedCourtLocations).filter(
-        (court) => getCourtCoordinate(court) !== null,
-      ),
-    [courtSearchQuery, sortedCourtLocations, visibleCourtLocations],
-  );
-
   const courtMapCoordinates = useMemo(
     () => [
-      ...mappedCourtLocations
+      ...visibleCourtLocations
         .map(getCourtCoordinate)
         .filter((coordinate): coordinate is LatLng => coordinate !== null),
       ...(userLocation ? [userLocation] : []),
     ],
-    [mappedCourtLocations, userLocation],
+    [visibleCourtLocations, userLocation],
   );
 
   const initialCourtRegion = useMemo(
@@ -751,11 +691,11 @@ export function CreateMatch() {
     setCourtSuggestionsVisible(false);
     setLocationModalVisible(false);
     setCourtSearchQuery('');
-    setDraftCourtLocation(null);
+    setPendingCourt(null);
   };
 
   const openLocationModal = () => {
-    setDraftCourtLocation(form.location);
+    setPendingCourt(form.location);
     setLocationModalVisible(true);
   };
 
@@ -763,7 +703,7 @@ export function CreateMatch() {
     const coordinate = getCourtCoordinate(court);
     Keyboard.dismiss();
     setCourtSuggestionsVisible(false);
-    setDraftCourtLocation(court);
+    setPendingCourt(court);
 
     if (coordinate) {
       courtMapRef.current?.animateToRegion(
@@ -845,7 +785,7 @@ export function CreateMatch() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'left']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -905,7 +845,7 @@ export function CreateMatch() {
                 <Text style={styles.helperText} numberOfLines={2}>
                   {form.location
                     ? formatCourtDetails(form.location, userLocation)
-                    : 'Search nearby courts or enter a place'}
+                    : 'Search nearby courts'}
                 </Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={24} color={Theme.SUB_TEXT_COLOR} />
@@ -1068,7 +1008,7 @@ export function CreateMatch() {
           </View>
         </ScrollView>
 
-        <View style={styles.footer}>
+        <SafeAreaView style={styles.footer} edges={{ bottom: 'maximum' }}>
           <Button
             mode="contained"
             icon="calendar-check-outline"
@@ -1092,7 +1032,7 @@ export function CreateMatch() {
                   : 'Complete the required fields to post.'}
             </Text>
           ) : null}
-        </View>
+        </SafeAreaView>
       </KeyboardAvoidingView>
 
       {dateModalVisible && (
@@ -1147,7 +1087,9 @@ export function CreateMatch() {
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderCopy}>
                   <Text style={styles.modalTitle}>Choose a court</Text>
-                  <Text style={styles.modalSubtitle}>Search or choose a nearby location</Text>
+                  <Text style={styles.modalSubtitle}>
+                    {userLocation ? `Courts ${areaDescription}` : 'Search nearby courts'}
+                  </Text>
                 </View>
                 <Pressable
                   accessibilityRole="button"
@@ -1158,178 +1100,199 @@ export function CreateMatch() {
                   <MaterialCommunityIcons name="close" size={22} color={Theme.TEXT} />
                 </Pressable>
               </View>
-              <View style={styles.courtSearchContainer}>
-                <Searchbar
-                  accessibilityLabel="Search courts"
-                  elevation={0}
-                  iconColor={Theme.PRIMARY}
-                  inputStyle={styles.courtSearchInput}
-                  onChangeText={(query) => {
-                    setCourtSearchQuery(query);
-                    setDraftCourtLocation(null);
-                    setCourtSuggestionsVisible(true);
-                  }}
-                  onFocus={() => setCourtSuggestionsVisible(true)}
-                  placeholder="Search courts"
-                  placeholderTextColor={Theme.SUB_TEXT_COLOR}
-                  style={styles.courtSearch}
-                  value={courtSearchQuery}
-                />
-                {courtSuggestionsVisible && courtSearchQuery.trim() !== '' && (
-                  <View style={styles.courtSuggestions}>
-                    <ScrollView
-                      style={styles.courtSuggestionsScroll}
-                      keyboardShouldPersistTaps="handled"
-                      nestedScrollEnabled
-                    >
-                      {visibleCourtLocations.length === 0 ? (
-                        <Text accessibilityLiveRegion="polite" style={styles.courtSuggestionEmpty}>
-                          No courts found. Try a different name or address.
-                        </Text>
-                      ) : (
-                        visibleCourtLocations.map((court) => (
-                          <Pressable
-                            key={court.name}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Select ${court.name}${court.address ? `, ${court.address}` : ''}`}
-                            onPress={() => {
-                              setCourtSearchQuery(court.name);
-                              focusCourt(court);
-                            }}
-                            style={({ pressed }) => [
-                              styles.courtSuggestion,
-                              pressed && styles.pressed,
-                            ]}
-                          >
-                            <MaterialCommunityIcons
-                              name="map-marker-outline"
-                              size={22}
-                              color={Theme.PRIMARY}
-                            />
-                            <View style={styles.locationCopy}>
-                              <Text style={styles.modalLocationName}>{court.name}</Text>
-                              {court.address ? (
-                                <Text numberOfLines={1} style={styles.helperText}>
-                                  {court.address}
-                                </Text>
-                              ) : null}
-                              <Text style={styles.helperText}>
-                                {formatCourtDetails(court, userLocation)}
-                              </Text>
-                            </View>
-                          </Pressable>
-                        ))
-                      )}
-                    </ScrollView>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.courtMapContainer}>
-                {courtMapCoordinates.length > 0 ? (
-                  <MapView
-                    ref={courtMapRef}
-                    initialRegion={initialCourtRegion}
-                    loadingEnabled
-                    loadingIndicatorColor={Theme.PRIMARY}
-                    onMapReady={() => fitMappedCourts(false)}
-                    onPress={() => {
-                      setCourtSuggestionsVisible(false);
-                      Keyboard.dismiss();
-                    }}
-                    provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
-                    rotateEnabled={false}
-                    showsUserLocation={userLocation !== null}
-                    showsMyLocationButton={userLocation !== null}
-                    style={styles.courtMap}
-                  >
-                    {mappedCourtLocations.map((court) => {
-                      const coordinate = getCourtCoordinate(court);
-                      if (!coordinate) return null;
-                      const selected = draftCourtLocation?.name === court.name;
-
-                      return (
-                        <Marker
-                          key={`${court.name}-${coordinate.latitude}-${coordinate.longitude}`}
-                          accessibilityLabel={`${court.name} court`}
-                          coordinate={coordinate}
-                          onPress={() => focusCourt(court)}
-                          title={court.name}
-                          description={court.address}
-                          zIndex={selected ? 2 : 1}
-                        >
-                          <View
-                            style={[styles.courtMarker, selected && styles.courtMarkerSelected]}
-                          >
-                            <MaterialCommunityIcons
-                              name="tennis"
-                              size={selected ? 17 : 15}
-                              color={selected ? Theme.SURFACE : Theme.PRIMARY}
-                            />
-                          </View>
-                        </Marker>
-                      );
-                    })}
-                  </MapView>
-                ) : (
-                  <View style={styles.courtMapEmpty}>
-                    <MaterialCommunityIcons
-                      name="map-marker-off-outline"
-                      size={25}
-                      color={Theme.PRIMARY}
+              {sortedCourtLocations.length > 0 && (
+                <>
+                  <View style={styles.courtSearchContainer}>
+                    <Searchbar
+                      accessibilityLabel="Search courts"
+                      elevation={0}
+                      iconColor={Theme.PRIMARY}
+                      inputStyle={styles.courtSearchInput}
+                      onChangeText={(query) => {
+                        setCourtSearchQuery(query);
+                        setPendingCourt(null);
+                        setCourtSuggestionsVisible(true);
+                      }}
+                      onFocus={() => setCourtSuggestionsVisible(true)}
+                      placeholder="Search courts"
+                      placeholderTextColor={Theme.SUB_TEXT_COLOR}
+                      style={styles.courtSearch}
+                      value={courtSearchQuery}
                     />
-                    <Text style={styles.courtMapEmptyText}>
-                      {visibleCourtLocations.length > 0
-                        ? 'Location unavailable for these courts'
-                        : 'No court locations to show'}
-                    </Text>
+                    {courtSuggestionsVisible && courtSearchQuery.trim() !== '' && (
+                      <View style={styles.courtSuggestions}>
+                        <ScrollView
+                          style={styles.courtSuggestionsScroll}
+                          keyboardShouldPersistTaps="handled"
+                          nestedScrollEnabled
+                        >
+                          {visibleCourtLocations.length === 0 ? (
+                            <Text
+                              accessibilityLiveRegion="polite"
+                              style={styles.courtSuggestionEmpty}
+                            >
+                              No courts found. Try a different name or address.
+                            </Text>
+                          ) : (
+                            visibleCourtLocations.map((court) => (
+                              <Pressable
+                                key={courtKey(court)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Select ${court.name}${court.address ? `, ${court.address}` : ''}`}
+                                onPress={() => {
+                                  setCourtSearchQuery(court.name);
+                                  focusCourt(court);
+                                }}
+                                style={({ pressed }) => [
+                                  styles.courtSuggestion,
+                                  pressed && styles.pressed,
+                                ]}
+                              >
+                                <MaterialCommunityIcons
+                                  name="map-marker-outline"
+                                  size={22}
+                                  color={Theme.PRIMARY}
+                                />
+                                <View style={styles.locationCopy}>
+                                  <Text style={styles.modalLocationName}>{court.name}</Text>
+                                  {court.address ? (
+                                    <Text numberOfLines={1} style={styles.helperText}>
+                                      {court.address}
+                                    </Text>
+                                  ) : null}
+                                  <Text style={styles.helperText}>
+                                    {formatCourtDetails(court, userLocation)}
+                                  </Text>
+                                </View>
+                              </Pressable>
+                            ))
+                          )}
+                        </ScrollView>
+                      </View>
+                    )}
                   </View>
-                )}
-                {draftCourtLocation ? (
-                  <View pointerEvents="none" style={styles.selectedCourtBadge}>
-                    <MaterialCommunityIcons name="map-marker" size={14} color={Theme.PRIMARY} />
-                    <Text numberOfLines={1} style={styles.selectedCourtBadgeText}>
-                      {draftCourtLocation.name}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
 
-              <View style={styles.courtListHeading}>
-                <Text style={styles.courtListLabel}>
-                  {courtSearchQuery.trim() ? 'Search results' : 'Nearby courts'}
-                </Text>
-                <Text style={styles.courtListCount}>{visibleCourtLocations.length}</Text>
-              </View>
-              <Text accessibilityLiveRegion="polite" style={styles.nearbyCourtSubtext}>
-                {locationStatus}
-              </Text>
+                  {visibleCourtLocations.length > 0 && (
+                    <View style={styles.courtMapContainer}>
+                      <MapView
+                        ref={courtMapRef}
+                        initialRegion={initialCourtRegion}
+                        loadingEnabled
+                        loadingIndicatorColor={Theme.PRIMARY}
+                        onMapReady={() => fitMappedCourts(false)}
+                        onPress={() => {
+                          setCourtSuggestionsVisible(false);
+                          Keyboard.dismiss();
+                        }}
+                        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+                        rotateEnabled={false}
+                        showsUserLocation={userLocation?.live}
+                        showsMyLocationButton={userLocation?.live}
+                        style={styles.courtMap}
+                      >
+                        {visibleCourtLocations.map((court) => {
+                          const coordinate = getCourtCoordinate(court);
+                          if (!coordinate) return null;
+                          const selected = draftCourtLocation === court;
+
+                          return (
+                            <Marker
+                              key={courtKey(court)}
+                              accessibilityLabel={`${court.name} court`}
+                              coordinate={coordinate}
+                              onPress={() => focusCourt(court)}
+                              title={court.name}
+                              description={court.address}
+                              zIndex={selected ? 2 : 1}
+                            >
+                              <View
+                                style={[styles.courtMarker, selected && styles.courtMarkerSelected]}
+                              >
+                                <MaterialCommunityIcons
+                                  name="tennis"
+                                  size={selected ? 17 : 15}
+                                  color={selected ? Theme.SURFACE : Theme.PRIMARY}
+                                />
+                              </View>
+                            </Marker>
+                          );
+                        })}
+                      </MapView>
+                      {draftCourtLocation ? (
+                        <View pointerEvents="none" style={styles.selectedCourtBadge}>
+                          <MaterialCommunityIcons
+                            name="map-marker"
+                            size={14}
+                            color={Theme.PRIMARY}
+                          />
+                          <Text numberOfLines={1} style={styles.selectedCourtBadgeText}>
+                            {draftCourtLocation.name}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  )}
+                  <View style={styles.courtListHeading}>
+                    <Text style={styles.courtListLabel}>
+                      {courtSearchQuery.trim() ? 'Search results' : 'Nearby courts'}
+                    </Text>
+                    <Text style={styles.courtListCount}>{visibleCourtLocations.length}</Text>
+                  </View>
+                </>
+              )}
               <ScrollView
                 style={styles.courtResults}
                 contentContainerStyle={styles.courtList}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
               >
-                {courtSearchQuery.trim() && visibleCourtLocations.length === 0 ? (
-                  <View style={styles.emptyCourtList}>
+                {visibleCourtLocations.length === 0 ? (
+                  <View accessibilityLiveRegion="polite" style={styles.emptyCourtList}>
                     <View style={styles.emptyCourtIcon}>
                       <MaterialCommunityIcons
-                        name="map-marker-off-outline"
+                        name={loadingCourts ? 'map-search-outline' : 'map-marker-off-outline'}
                         size={28}
                         color={Theme.PRIMARY}
                       />
                     </View>
-                    <Text style={styles.emptyCourtTitle}>No courts found</Text>
-                    <Text style={styles.emptyCourtText}>Try a different court name.</Text>
+                    {loadFailed ? (
+                      <>
+                        <Text style={styles.emptyCourtTitle}>Couldn’t load nearby courts</Text>
+                        <Button
+                          onPress={() => {
+                            if (centerQuery.isError) void centerQuery.refetch();
+                            if (courtsQuery.isError) void courtsQuery.refetch();
+                          }}
+                        >
+                          Try again
+                        </Button>
+                      </>
+                    ) : loadingCourts ? (
+                      <Text style={styles.emptyCourtTitle}>Finding nearby courts…</Text>
+                    ) : sortedCourtLocations.length === 0 ? (
+                      <>
+                        <Text style={styles.emptyCourtTitle}>No nearby courts</Text>
+                        <Text style={styles.emptyCourtText}>
+                          No courts are available {areaDescription}.
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.emptyCourtTitle}>No matching courts</Text>
+                        <Text style={styles.emptyCourtText}>
+                          Try a different court name or address.
+                        </Text>
+                      </>
+                    )}
                   </View>
                 ) : (
                   visibleCourtLocations.map((location) => {
-                    const selected = draftCourtLocation?.name === location.name;
+                    const selected = draftCourtLocation === location;
                     const coordinate = getCourtCoordinate(location);
 
                     return (
                       <Pressable
-                        key={location.name}
+                        key={courtKey(location)}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}
                         accessibilityLabel={`Select ${location.name}`}
@@ -1368,11 +1331,6 @@ export function CreateMatch() {
                       </Pressable>
                     );
                   })
-                )}
-                {!courtSearchQuery.trim() && courtLocations.length !== 0 && (
-                  <Text style={styles.emptyCourtText}>
-                    {courtLocations.length} courts available
-                  </Text>
                 )}
               </ScrollView>
 
@@ -1538,12 +1496,6 @@ const styles = StyleSheet.create({
   savedRating: { backgroundColor: PRIMARY_TINT, borderRadius: 14, padding: 14, gap: 4 },
   ratingValue: { color: Theme.PRIMARY, fontSize: 18, fontWeight: '800' },
   ratingHint: { color: Theme.SUB_TEXT_COLOR, fontSize: 14, lineHeight: 20 },
-  nearbyCourtSubtext: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-    lineHeight: 18,
-    marginBottom: 10,
-  },
   helperText: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, lineHeight: 18 },
   selectorList: { gap: 12 },
   selectorText: { flex: 1, color: Theme.PRIMARY, fontSize: 15, fontWeight: '600' },
@@ -1727,19 +1679,6 @@ const styles = StyleSheet.create({
     backgroundColor: PRIMARY_TINT,
   },
   courtMap: { width: '100%', height: '100%' },
-  courtMapEmpty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 20,
-  },
-  courtMapEmptyText: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
   courtMarker: {
     width: 34,
     height: 34,

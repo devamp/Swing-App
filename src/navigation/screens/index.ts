@@ -1,7 +1,4 @@
 export { Landing } from './Landing';
-export { OnboardingChooseLocation } from './onboarding/OnboardingChooseLocation';
-export { OnboardingChooseSport } from './onboarding/OnboardingChooseSport';
-export { OnboardingSkillAvailability } from './onboarding/OnboardingSkillAvailability';
 export { OnboardingMatchedPlayers } from './onboarding/OnboardingFoundMatches';
 export { OnboardingMatchNotFound } from './onboarding/OnboardingMatchNotFound';
 export { OnboardingPlayerDetails } from './onboarding/OnboardingPlayerDetails';
@@ -11,3 +8,4 @@ export { FindMatches } from './BottomNavBar/FindMatches';
 export { CreateMatch } from './CreateMatch';
 export { MatchDetail } from './MatchDetail';
 export { MyMatches } from './MyMatches';
+export { Settings } from './Settings';

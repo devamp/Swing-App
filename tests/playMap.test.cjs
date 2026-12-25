@@ -69,6 +69,26 @@ test('shared results recalculate distance, retain full/joined games, and reject 
   assert.equal(court.distanceMiles, 999);
 });
 
+test('Join shows only games the viewer can join and respects existing sport filters', () => {
+  const results = map.selectPlayMapResults(
+    [court],
+    [
+      game('open'),
+      game('hosted', { userId: 'viewer' }),
+      game('joined', { members: ['viewer'] }),
+      game('full', { playersNeeded: 0 }),
+      game('invalid', { playersNeeded: -1 }),
+      game('past', { startsAt: { toMillis: () => now - 1 } }),
+      game('pickleball', { sport: 'pickleball' }),
+    ],
+    center,
+    { ...map.DEFAULT_FILTERS, sport: 'tennis', openOnly: true },
+    now,
+    'viewer',
+  );
+  assert.deepEqual(ids(results), ['game:open']);
+});
+
 test('sport filtering never invents a court sport; skill and time only filter games', () => {
   const courts = [
     court,
@@ -98,7 +118,7 @@ test('sport filtering never invents a court sport; skill and time only filter ga
   assert.equal(map.selectPlayMapResults(courts, [], center, map.DEFAULT_FILTERS, now).length, 3);
 });
 
-test('distance and evening/week windows exclude only the intended results', () => {
+test('Find Matches retains distant courts while applying evening and week filters', () => {
   const far = { ...court, id: 'far', courtLocation: { latitude: 46.52, longitude: -122.68 } };
   const evening = game('evening', {
     startsAt: { toMillis: () => new Date(2026, 9, 26, 18).getTime() },
@@ -113,7 +133,7 @@ test('distance and evening/week windows exclude only the intended results', () =
         now,
       ),
     ),
-    ['court:venue', 'game:evening'],
+    ['court:venue', 'game:evening', 'court:far'],
   );
   assert.equal(map.timeMatches(now + 8 * 86400000, 'week', now), false);
   assert.equal(map.timeMatches(now + 7 * 86400000, 'week', now), true);
@@ -284,4 +304,56 @@ test('full, removed, unauthenticated and invalid-capacity games cannot be joined
     await assert.rejects(service.joinMatch('viewer', 'match'));
     assert.equal(state().writes, 0);
   }
+});
+
+function createCourtPicker(requestSearchLocation) {
+  return load('services/createMatchCourts.ts', {
+    './onboardingLocation': { requestSearchLocation },
+  });
+}
+
+test('Create Match keeps courts up to 50 miles away, sorted by unrounded distance', () => {
+  const { nearbyCreationCourts } = createCourtPicker();
+  const origin = { latitude: 0, longitude: 0 };
+  const north = (miles) => ({ latitude: (miles / 3958.8) * (180 / Math.PI), longitude: 0 });
+  const courts = [
+    { id: 'outside', name: 'A', courtLocation: north(50.001), distanceMiles: 0 },
+    { id: 'boundary', name: 'B', courtLocation: north(50), distanceMiles: 999 },
+    { id: 'inside', name: 'C', ...north(49.999) },
+    { id: 'invalid', name: 'D', latitude: 91, longitude: 0 },
+    { id: 'missing', name: 'E', distanceMiles: 1 },
+    { id: 'closest', name: 'F', courtLocation: origin },
+  ];
+  assert.deepEqual(ids(nearbyCreationCourts(courts, origin)), ['closest', 'inside', 'boundary']);
+  assert.equal(nearbyCreationCourts(courts, center).length, 0);
+  assert.equal(courts[1].distanceMiles, 999);
+});
+
+test('Create Match honors Portland without using GPS and filters from the selected point only', async () => {
+  const portland = load('constants.ts').default.PORTLAND_CENTER;
+  const signal = new AbortController().signal;
+  const seattle = { latitude: 47.61, longitude: -122.33 };
+  let lookups = 0;
+  const { resolveCourtCenter, nearbyCreationCourts } = createCourtPicker(async () => {
+    lookups++;
+    return seattle;
+  });
+  const venues = [court, { id: 'seattle', name: 'Seattle', courtLocation: seattle }];
+  const city = await resolveCourtCenter(portland, signal);
+  assert.equal(lookups, 0);
+  assert.deepEqual(ids(nearbyCreationCourts(venues, city)), ['venue']);
+  const current = await resolveCourtCenter({ ...center, label: 'Current location' }, signal);
+  assert.equal(lookups, 1);
+  assert.deepEqual(ids(nearbyCreationCourts(venues, current)), ['seattle']);
+});
+
+test('Create Match falls back to saved coordinates or Portland when GPS is unavailable', async () => {
+  const signal = new AbortController().signal;
+  const saved = { latitude: 47.61, longitude: -122.33, label: 'Current location' };
+  const denied = createCourtPicker(async () => 'blocked');
+  const unavailable = createCourtPicker(async () => {
+    throw new Error('timeout');
+  });
+  assert.equal((await denied.resolveCourtCenter(saved, signal)).latitude, saved.latitude);
+  assert.equal((await unavailable.resolveCourtCenter(null, signal)).label, 'Portland, OR');
 });

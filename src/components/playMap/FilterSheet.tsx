@@ -39,6 +39,11 @@ export default function FilterSheet({
       <Text style={{ color: colors.secondary }}>
         Filters apply to both map and list. Skill and play time apply to games only.
       </Text>
+      <Text style={[styles.label, { color: colors.text }]}>Show</Text>
+      {options('openOnly', [
+        { value: false, label: 'Courts and games' },
+        { value: true, label: 'Open games only' },
+      ])}
       <Text style={[styles.label, { color: colors.text }]}>Sport</Text>
       {options('sport', [
         { value: 'all', label: 'Both sports' },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   FlatList,
@@ -11,7 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { CommonActions, type StaticScreenProps, useNavigation } from '@react-navigation/native';
 import { ActivityIndicator, Button } from 'react-native-paper';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
@@ -41,7 +41,10 @@ import Constants from '../../../constants';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
 
-export function FindMatches() {
+type FindMatchesProps = StaticScreenProps<{ browse?: 'explore' | 'join' } | undefined>;
+
+export function FindMatches({ route }: FindMatchesProps) {
+  const browse = route.params?.browse;
   const navigation = useNavigation();
   const colors = usePlayMapColors();
   const { reduceMotion } = useMapAccessibility();
@@ -52,7 +55,8 @@ export function FindMatches() {
   const [center, setCenter] = useState<Place>({ ...Constants.PORTLAND_CENTER });
   const [area, setArea] = useState<MapArea>(() => initialMapArea(Constants.PORTLAND_CENTER));
   const [pendingArea, setPendingArea] = useState<MapArea | null>(null);
-  const [view, setView] = useState<'map' | 'list'>(Platform.OS === 'web' ? 'list' : 'map');
+  const initialView = browse === 'join' || Platform.OS === 'web' ? 'list' : 'map';
+  const [view, setView] = useState<'map' | 'list'>(initialView);
   const [selected, setSelected] = useState<PlayMapResult | null>(null);
   const [group, setGroup] = useState<PlayMapResult[]>([]);
   const [filtersVisible, setFiltersVisible] = useState(false);
@@ -69,6 +73,17 @@ export function FindMatches() {
   const locationRequest = useRef(0);
   const camera = useRef(area);
   const mounted = useRef(true);
+  useLayoutEffect(() => {
+    if (!browse) return;
+    const openOnly = browse === 'join';
+    setFilters((current) => ({ ...current, openOnly }));
+    setView(initialView);
+    setSelected(null);
+    setGroup([]);
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+    // Consume the dashboard shortcut so returning to the tab keeps manual changes.
+    navigation.dispatch(CommonActions.setParams({ browse: undefined }));
+  }, [browse, initialView, navigation]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -86,8 +101,8 @@ export function FindMatches() {
     return () => clearInterval(timer);
   }, []);
   const results = useMemo(
-    () => selectPlayMapResults(data.courts, data.games, center, filters, now),
-    [data.courts, data.games, center, filters, now],
+    () => selectPlayMapResults(data.courts, data.games, center, filters, now, data.userId),
+    [data.courts, data.games, center, filters, now, data.userId],
   );
   const currentSelected = selected ? results.find((item) => item.id === selected.id) : undefined;
   const selectedResult = currentSelected ?? selected;
@@ -104,6 +119,7 @@ export function FindMatches() {
   const courtCount = results.filter((item) => item.kind === 'court').length;
   const gameCount = results.length - courtCount;
   const filterCount =
+    Number(filters.openOnly) +
     Number(filters.sport !== 'all') +
     Number(filters.skill !== 'any') +
     Number(filters.time !== 'any');
@@ -358,14 +374,17 @@ export function FindMatches() {
                 </View>
               </View>
               <View style={styles.legend} accessibilityLiveRegion="polite">
-                <View style={styles.legendItem}>
-                  <MaterialCommunityIcons name="grid" size={16} color={colors.accent} />
-                  <Text style={[styles.small, { color: colors.text }]}>{courtCount} courts</Text>
-                </View>
+                {!filters.openOnly && (
+                  <View style={styles.legendItem}>
+                    <MaterialCommunityIcons name="grid" size={16} color={colors.accent} />
+                    <Text style={[styles.small, { color: colors.text }]}>{courtCount} courts</Text>
+                  </View>
+                )}
                 <View style={styles.legendItem}>
                   <MaterialCommunityIcons name="account-group" size={17} color={colors.accent} />
                   <Text style={[styles.small, { color: colors.text }]}>
-                    {gameCount} {gameCount === 1 ? 'game' : 'games'}
+                    {gameCount} {filters.openOnly ? 'open ' : ''}
+                    {gameCount === 1 ? 'game' : 'games'}
                   </Text>
                 </View>
               </View>
@@ -433,7 +452,9 @@ export function FindMatches() {
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
                   {data.courtsError || data.gamesError
                     ? 'Results are unavailable'
-                    : 'No courts or games here yet'}
+                    : filters.openOnly
+                      ? 'No open games here yet'
+                      : 'No courts or games here yet'}
                 </Text>
                 <Text style={{ color: colors.secondary }}>Try clearing your filters.</Text>
                 <View style={styles.emptyActions}>

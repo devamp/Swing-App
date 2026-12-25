@@ -6,11 +6,13 @@ import { distanceMiles } from '../services/distance';
 export type Coordinate = { latitude: number; longitude: number };
 export type MapArea = Coordinate & { latitudeDelta: number; longitudeDelta: number };
 export type PlayMapFilters = {
+  openOnly: boolean;
   sport: Sport | 'all';
   skill: SkillLevel;
   time: 'any' | 'today' | 'week' | 'evening';
 };
 export const DEFAULT_FILTERS: PlayMapFilters = {
+  openOnly: false,
   sport: 'all',
   skill: 'any',
   time: 'any',
@@ -96,9 +98,10 @@ export function selectPlayMapResults(
   center: Coordinate,
   filters: PlayMapFilters,
   now = Date.now(),
+  userId?: string,
 ): PlayMapResult[] {
   const results: PlayMapResult[] = [];
-  for (const court of courts) {
+  for (const court of filters.openOnly ? [] : courts) {
     const coordinate = courtCoordinate(court);
     if (!coordinate) continue;
     const sports = courtSports(court);
@@ -107,6 +110,7 @@ export function selectPlayMapResults(
     results.push({ id: courtKey(court), kind: 'court', court, coordinate, sports, distance });
   }
   for (const game of games) {
+    if (filters.openOnly && gameStatus(game, userId, now) !== 'open') continue;
     const coordinate = game.matchCourtLocation && courtCoordinate(game.matchCourtLocation);
     if (!coordinate || !timeMatches(gameStart(game), filters.time, now)) continue;
     if (game.sport !== 'tennis' && game.sport !== 'pickleball') continue;

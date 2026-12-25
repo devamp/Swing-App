@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -9,20 +8,24 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, type Timestamp } from 'firebase/firestore';
 import { ActivityIndicator, Button, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { RatingField } from '../../../components/RatingField';
+import { TennisRatingSlider, type TennisSystem } from '../onboarding/TennisRatingSlider';
+import { profileRatingChanges, type RatingChanges } from '../../../services/ratings';
 import SelectableChip from '../../../components/SelectableChip';
-import DeleteAccountConfirmation from '../../../components/DeleteAccountConfirmation';
+import { MembershipCard } from '../../../components/MembershipCard';
+import { useMyMatches } from '../../../hooks/useMyMatches';
 import CourtBackground from '../../../components/CourtBackground';
 import { useToast } from '../../../components/ToastProvider';
 import { authService } from '../../../services/authService';
 import type {
-  MatchActivity,
   PlayerProfile,
   PlayerProfileUpdate,
   PreferredGameType,
@@ -35,23 +38,21 @@ import { Database } from '../../../services/firebase';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
-import { getPlayerInitials } from '../../../utils';
 import { OnboardingMatchPreferencesParams } from '../onboarding/OnboardingFlowTypes';
 import {
   SwingBadRequestError,
   SwingError,
   SwingNotFoundError,
 } from '../../../services/errorService';
-import { AppAlert } from '../../../services/alertService';
 
 type UserDocument = {
   username?: string;
-  email?: string;
+  createdAt?: Timestamp;
   onboardingPreferences?: OnboardingMatchPreferencesParams;
   profile?: PlayerProfile;
 };
 
-type EditForm = PlayerProfileUpdate & { photoUrl?: string };
+type EditForm = PlayerProfileUpdate;
 
 const SKILL_LEVELS: ProfileSkillLevel[] = ['Beginner', 'Intermediate', 'Advanced'];
 const SPORTS: ProfileSport[] = ['Tennis', 'Pickleball'];
@@ -64,8 +65,12 @@ const AVAILABILITY_OPTIONS = [
   'Weekend afternoons',
 ];
 
-// TODO: Replace with match queries once joined/hosted match reads are available.
-const EMPTY_MATCH_ACTIVITY: MatchActivity = { completed: 0, joined: 0, hosted: 0 };
+const STATUSES = [
+  'Available to play',
+  'Looking for doubles',
+  'Open to invitations',
+  'Taking a break',
+];
 
 function normalizeSkillLevel(value?: string): ProfileSkillLevel | undefined {
   if (value === 'Intermediate' || value === 'Advanced' || value === 'Beginner') return value;
@@ -98,16 +103,10 @@ function getLegacyGameType(preferences?: OnboardingMatchPreferencesParams): Pref
 }
 
 function getInitialForm(user: UserDocument, authDisplayName?: string | null): EditForm {
-  const legacyLocation =
-    user.onboardingPreferences?.searchCriteria?.type === 'Manual'
-      ? user.onboardingPreferences.searchCriteria.label
-      : '';
-
   return {
     displayName: user.username || authDisplayName || '',
-    location: user.profile?.location || legacyLocation,
+    location: user.profile?.location || '',
     availabilityStatus: user.profile?.availabilityStatus || '',
-    bio: user.profile?.bio || '',
     sports: user.profile?.sports || getLegacySports(user.onboardingPreferences),
     preferredGameType:
       user.profile?.preferredGameType || getLegacyGameType(user.onboardingPreferences),
@@ -115,90 +114,6 @@ function getInitialForm(user: UserDocument, authDisplayName?: string | null): Ed
     typicalAvailability:
       user.profile?.typicalAvailability || user.onboardingPreferences?.availability || [],
   };
-}
-
-function Avatar({ photoUrl, name, size = 92 }: { photoUrl?: string; name: string; size?: number }) {
-  const avatarStyle = { width: size, height: size, borderRadius: size / 2 };
-
-  if (photoUrl) return <Image source={{ uri: photoUrl }} style={[styles.avatar, avatarStyle]} />;
-
-  return (
-    <View style={[styles.avatarFallback, avatarStyle]}>
-      <Text style={[styles.avatarInitials, { fontSize: size * 0.3 }]}>
-        {getPlayerInitials(name) || '?'}
-      </Text>
-      <MaterialCommunityIcons
-        name="tennis-ball"
-        size={size * 0.22}
-        color={Theme.SURFACE}
-        style={styles.avatarBadge}
-      />
-    </View>
-  );
-}
-
-function SectionCard({
-  title,
-  children,
-  onEdit,
-}: {
-  title: string;
-  children: React.ReactNode;
-  onEdit?: () => void;
-}) {
-  return (
-    <View style={styles.sectionCard}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {onEdit ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${title.toLowerCase()}`}
-            onPress={onEdit}
-            style={({ pressed }) => [styles.sectionEdit, pressed && styles.pressed]}
-          >
-            <MaterialCommunityIcons name="pencil-outline" size={18} color={Theme.PRIMARY} />
-            <Text style={styles.sectionEditText}>Edit</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      {children}
-    </View>
-  );
-}
-
-function AccountRow({
-  icon,
-  label,
-  onPress,
-  destructive = false,
-  loading = false,
-}: {
-  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-  loading?: boolean;
-}) {
-  const color = destructive ? '#B42318' : Theme.PRIMARY;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: loading, busy: loading }}
-      disabled={loading}
-      onPress={onPress}
-      style={({ pressed }) => [styles.accountRow, pressed && styles.pressed]}
-    >
-      <MaterialCommunityIcons name={icon} size={22} color={color} />
-      <Text style={[styles.accountLabel, destructive && styles.destructiveLabel]}>{label}</Text>
-      {loading ? (
-        <ActivityIndicator size={20} color={color} />
-      ) : (
-        <MaterialCommunityIcons name="chevron-right" size={24} color={Theme.SUB_TEXT_COLOR} />
-      )}
-    </Pressable>
-  );
 }
 
 function ChoiceField<T extends string>({
@@ -232,19 +147,36 @@ function ChoiceField<T extends string>({
 function EditProfileModal({
   visible,
   initialForm,
+  preferences,
   saving,
   onClose,
   onSave,
 }: {
   visible: boolean;
   initialForm: EditForm;
+  preferences?: OnboardingMatchPreferencesParams;
   saving: boolean;
   onClose: () => void;
-  onSave: (form: EditForm) => void;
+  onSave: (form: EditForm, ratings: RatingChanges) => void;
 }) {
   const [form, setForm] = useState(initialForm);
   const selectedSports = SPORTS.filter((sport) => Boolean(form.sports?.[sport]));
-  const canSave = Boolean(form.displayName.trim() && selectedSports.length);
+  const [saved] = useState(preferences);
+  const [tennis, setTennis] = useState<TennisSystem>(
+    saved?.ustaRating == null && saved?.utrRating != null ? 'UTR' : 'USTA',
+  );
+  const [drafts, setDrafts] = useState(() => ({
+    USTA: saved?.ustaRating?.toString() ?? '',
+    UTR: saved?.utrRating?.toString() ?? '',
+    DUPR: saved?.duprRating?.toString() ?? '',
+  }));
+  const ratings = profileRatingChanges(saved, drafts, tennis, form.sports);
+  const canSave = Boolean(
+    form.displayName.trim() &&
+    selectedSports.length &&
+    !ratings.invalidTennis &&
+    !ratings.invalidPickleball,
+  );
 
   const toggleSport = (sport: ProfileSport) => {
     setForm((current) => {
@@ -319,16 +251,6 @@ function EditProfileModal({
               disabled={saving}
               maxLength={80}
             />
-            <TextInput
-              mode="outlined"
-              label="Short bio"
-              value={form.bio}
-              onChangeText={(bio) => setForm((current) => ({ ...current, bio }))}
-              disabled={saving}
-              multiline
-              maxLength={100}
-              right={<TextInput.Affix text={`${form.bio?.length || 0}/100`} />}
-            />
 
             <Text style={styles.fieldLabel}>Sports played *</Text>
             <View style={styles.chipRow}>
@@ -364,8 +286,42 @@ function EditProfileModal({
                     />
                   ))}
                 </View>
+                <Text style={styles.fieldLabel}>{sport} rating (optional)</Text>
+                {sport === 'Tennis' ? (
+                  <>
+                    <TennisRatingSlider value={tennis} onChange={setTennis} />
+                    <RatingField
+                      system={tennis}
+                      value={drafts[tennis]}
+                      invalid={ratings.invalidTennis && !ratings.needsTennisValue}
+                      disabled={saving}
+                      onChangeText={(text) =>
+                        setDrafts((current) => ({ ...current, [tennis]: text }))
+                      }
+                    />
+                    {ratings.needsTennisValue && (
+                      <Text style={styles.errorText}>
+                        Enter your {tennis} rating or switch back to keep your current rating.
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <RatingField
+                    system="DUPR"
+                    value={drafts.DUPR}
+                    invalid={ratings.invalidPickleball}
+                    disabled={saving}
+                    onChangeText={(text) => setDrafts((current) => ({ ...current, DUPR: text }))}
+                  />
+                )}
               </View>
             ))}
+            {selectedSports.length > 0 && (
+              <Text style={styles.small}>
+                Clear a saved rating to remove it. Changes won’t affect ratings already shared on
+                matches.
+              </Text>
+            )}
 
             <ChoiceField
               label="Preferred game type"
@@ -405,10 +361,25 @@ function EditProfileModal({
               disabled={saving}
               maxLength={60}
             />
+            <View style={styles.chipRow}>
+              {STATUSES.map((status) => (
+                <SelectableChip
+                  key={status}
+                  label={status}
+                  selected={form.availabilityStatus === status}
+                  onPress={() =>
+                    setForm((current) => ({
+                      ...current,
+                      availabilityStatus: current.availabilityStatus === status ? '' : status,
+                    }))
+                  }
+                />
+              ))}
+            </View>
             <Button
               mode="contained"
               icon="content-save-outline"
-              onPress={() => onSave(form)}
+              onPress={() => onSave(form, ratings.changes)}
               disabled={!canSave || saving}
               loading={saving}
               buttonColor={Theme.PRIMARY}
@@ -432,8 +403,9 @@ export function Profile() {
   const userId = authUser?.uid;
   const profileQueryKey = useMemo(() => ['profile', userId] as const, [userId]);
   const [editVisible, setEditVisible] = useState(false);
-  const [deleteConfirmationVisible, setDeleteConfirmationVisible] = useState(false);
-  const [completionDismissed, setCompletionDismissed] = useState(false);
+  const matches = useMyMatches(userId);
+  const { width, fontScale } = useWindowDimensions();
+  const largeText = width / fontScale < 305;
 
   const profileQuery = useQuery({
     queryKey: profileQueryKey,
@@ -475,16 +447,19 @@ export function Profile() {
   );
 
   const saveMutation = useMutation({
-    mutationFn: async (form: EditForm) => {
+    mutationFn: async ({ form, ratings }: { form: EditForm; ratings: RatingChanges }) => {
       if (!authUser?.uid) throw new SwingBadRequestError('Please sign in to save your profile.');
 
-      await userService.updateProfile(authUser.uid, {
-        ...form,
-        displayName: form.displayName.trim(),
-        location: form.location?.trim(),
-        availabilityStatus: form.availabilityStatus?.trim(),
-        bio: form.bio?.trim(),
-      });
+      await userService.updateProfile(
+        authUser.uid,
+        {
+          ...form,
+          displayName: form.displayName.trim(),
+          location: form.location?.trim(),
+          availabilityStatus: form.availabilityStatus?.trim(),
+        },
+        ratings,
+      );
       await authService.updateDisplayName(form.displayName.trim()).catch((error) => {
         console.warn('Could not sync Firebase Auth display name', error);
       });
@@ -492,38 +467,13 @@ export function Profile() {
     onSuccess: async () => {
       setEditVisible(false);
       showToast('Profile saved', 'Your profile has been updated.');
-      await profileQuery.refetch();
+      await Promise.all([
+        profileQuery.refetch(),
+        queryClient.invalidateQueries({ queryKey: ['loadInitialUser', userId] }),
+      ]);
     },
     onError: (error) => SwingError.showAlert(error),
   });
-
-  const logoutMutation = useMutation({
-    mutationFn: () => authService.logout(),
-    onSuccess: () => navigation.getParent()?.reset({ index: 0, routes: [{ name: 'Landing' }] }),
-    onError: (error) => SwingError.showAlert(error),
-  });
-
-  const confirmDelete = () => {
-    AppAlert.alert(
-      'Delete account?',
-      'This permanently removes your Swing profile and cannot be undone.',
-      [
-        {
-          text: 'Delete account',
-          style: 'destructive',
-          onPress: () => setDeleteConfirmationVisible(true),
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ],
-    );
-  };
-
-  const confirmLogOut = () => {
-    AppAlert.alert('Log out?', 'Are you sure you want to log out now?', [
-      { text: 'Log out', style: 'destructive', onPress: () => logoutMutation.mutate() },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  };
 
   if (!authUser || profileQuery.isError) {
     return (
@@ -552,16 +502,25 @@ export function Profile() {
   const name = initialForm.displayName || 'Swing Player';
   const sports = SPORTS.filter((sport) => Boolean(initialForm.sports?.[sport]));
   const availability = initialForm.typicalAvailability || [];
-  const activity = user.profile?.matchActivity || EMPTY_MATCH_ACTIVITY;
-  const completionMessage = !initialForm.location
-    ? 'Add your city or general area to find nearby matches.'
-    : !sports.length || sports.some((sport) => !initialForm.sports?.[sport])
-      ? 'Add your sport and skill level to find better matches.'
-      : '';
+  const status = initialForm.availabilityStatus;
+  const createdAt =
+    user.createdAt?.toDate?.() ??
+    (authUser.metadata.creationTime ? new Date(authUser.metadata.creationTime) : undefined);
+  const { joined, hosted } = matches.pastRecord;
+  const ratings = user.onboardingPreferences;
+  const sportRatings = {
+    Tennis: [
+      typeof ratings?.ustaRating === 'number' && 'NTRP ' + ratings.ustaRating.toFixed(1),
+      typeof ratings?.utrRating === 'number' && 'UTR ' + ratings.utrRating.toFixed(2),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    Pickleball:
+      typeof ratings?.duprRating === 'number' ? 'DUPR ' + ratings.duprRating.toFixed(3) : '',
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <CourtBackground />
       <TabScrollContent>
         <ScrollView
           contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
@@ -569,169 +528,122 @@ export function Profile() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.screenTitle}>Profile</Text>
-          <View style={styles.profileHeader}>
-            <View style={styles.avatarFrame}>
-              <View
-                style={styles.avatarHalo}
-                pointerEvents="none"
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              />
-              <Avatar photoUrl={initialForm.photoUrl} name={name} />
-            </View>
-            <Text style={styles.displayName}>{name}</Text>
-            <View style={styles.locationRow}>
-              <MaterialCommunityIcons
-                name="map-marker-outline"
-                size={18}
-                color={Theme.SUB_TEXT_COLOR}
-              />
-              <Text style={styles.locationText}>
-                {initialForm.location || 'General area not added'}
+          <View style={[styles.row, styles.header]}>
+            <View style={styles.flex}>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.eyebrow}>
+                YOUR COURTSIDE CLUB
+              </Text>
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={styles.title}
+              >
+                My Profile
               </Text>
             </View>
-            {initialForm.availabilityStatus ? (
-              <View style={styles.statusPill}>
-                <View style={styles.statusDot} />
-                <Text style={styles.statusText}>{initialForm.availabilityStatus}</Text>
-              </View>
-            ) : null}
-            {initialForm.bio ? <Text style={styles.bio}>{initialForm.bio}</Text> : null}
-            <Button
-              mode="contained"
-              icon="account-edit-outline"
-              onPress={() => setEditVisible(true)}
-              buttonColor={Theme.PRIMARY}
-              contentStyle={styles.editButtonContent}
-              style={styles.editButton}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
+              onPress={() => navigation.navigate('Settings')}
             >
-              Edit Profile
-            </Button>
+              <MaterialCommunityIcons name="cog-outline" size={23} color={Theme.PRIMARY} />
+            </Pressable>
+          </View>
+          <MembershipCard
+            name={name}
+            sports={sports}
+            location={initialForm.location}
+            photo={authUser.photoURL}
+            createdAt={createdAt}
+          />
+          <View style={[styles.row, largeText && styles.stacked]}>
+            <View style={[!largeText && styles.flex, styles.status]}>
+              {!!status && (
+                <>
+                  <View style={[styles.dot, status === 'Taking a break' && styles.away]} />
+                  <Text style={styles.statusText}>{status}</Text>
+                </>
+              )}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setEditVisible(true)}
+              style={({ pressed }) => [styles.edit, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons name="pencil-outline" size={16} color={Theme.PRIMARY} />
+              <Text style={styles.link}>Edit profile</Text>
+            </Pressable>
           </View>
 
-          {completionMessage && !completionDismissed ? (
-            <View style={styles.completionCard}>
-              <View style={styles.completionIcon}>
-                <MaterialCommunityIcons
-                  name="account-check-outline"
-                  size={24}
-                  color={Theme.PRIMARY}
-                />
+          <SectionHeading label="YOUR GAME" />
+          <View style={styles.panel}>
+            {sports.map((sport) => (
+              <View style={[styles.sport, largeText && styles.stacked]} key={sport}>
+                <View style={styles.icon}>
+                  <MaterialCommunityIcons
+                    name={sport === 'Tennis' ? 'tennis' : 'table-tennis'}
+                    size={24}
+                    color={Theme.PRIMARY}
+                    accessible={false}
+                  />
+                </View>
+                <View style={!largeText && styles.flex}>
+                  <Text style={styles.sportName}>{sport}</Text>
+                  {!!sportRatings[sport] && <Text style={styles.small}>{sportRatings[sport]}</Text>}
+                </View>
+                <Text style={[styles.level, largeText && { maxWidth: '100%' }]}>
+                  {initialForm.sports?.[sport]}
+                </Text>
               </View>
-              <View style={styles.completionCopy}>
-                <Text style={styles.completionTitle}>Complete your profile</Text>
-                <Text style={styles.completionText}>{completionMessage}</Text>
-                <Pressable onPress={() => setEditVisible(true)} style={styles.inlineAction}>
-                  <Text style={styles.inlineActionText}>Add details</Text>
-                </Pressable>
-              </View>
+            ))}
+            {!sports.length && <Button onPress={() => setEditVisible(true)}>Add a sport</Button>}
+            <View style={[styles.preferences, largeText && styles.stacked]}>
+              <PreferenceItem
+                label="Preferred format"
+                value={
+                  initialForm.preferredGameType === 'Both'
+                    ? 'Singles & doubles'
+                    : initialForm.preferredGameType
+                }
+              />
+              <PreferenceItem
+                label="Play style"
+                value={
+                  initialForm.playStyle === 'Both' ? 'Casual & competitive' : initialForm.playStyle
+                }
+              />
+            </View>
+            {availability.length ? (
+              <PreferenceItem label="Usual availability" value={availability.join(' · ')} />
+            ) : (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Dismiss profile completion prompt"
-                onPress={() => setCompletionDismissed(true)}
-                style={styles.dismissButton}
+                style={styles.edit}
+                onPress={() => setEditVisible(true)}
               >
-                <MaterialCommunityIcons name="close" size={20} color={Theme.SUB_TEXT_COLOR} />
+                <Text style={styles.link}>Set availability</Text>
               </Pressable>
-            </View>
-          ) : null}
-
-          <SectionCard title="Playing Profile" onEdit={() => setEditVisible(true)}>
-            <View style={styles.sportsList}>
-              {sports.length ? (
-                sports.map((sport) => (
-                  <View key={sport} style={styles.sportRow}>
-                    <View style={styles.sportIcon}>
-                      <MaterialCommunityIcons
-                        name={sport === 'Tennis' ? 'tennis' : 'table-tennis'}
-                        size={24}
-                        color={Theme.PRIMARY}
-                      />
-                    </View>
-                    <Text style={styles.sportName}>{sport}</Text>
-                    <View style={styles.skillBadge}>
-                      <Text style={styles.skillText}>{initialForm.sports?.[sport]}</Text>
-                    </View>
-                  </View>
-                ))
-              ) : (
-                <Text style={styles.emptyText}>Add a sport to start finding players.</Text>
-              )}
-            </View>
-            <View style={styles.preferencesGrid}>
-              <PreferenceItem
-                label="Game Type"
-                value={initialForm.preferredGameType || 'Not set'}
-              />
-              {typeof user.onboardingPreferences?.ustaRating === 'number' && (
-                <PreferenceItem
-                  label="USTA (NTRP)"
-                  value={user.onboardingPreferences.ustaRating.toFixed(1)}
-                />
-              )}
-              {typeof user.onboardingPreferences?.utrRating === 'number' && (
-                <PreferenceItem
-                  label="UTR"
-                  value={user.onboardingPreferences.utrRating.toFixed(2)}
-                />
-              )}
-              {typeof user.onboardingPreferences?.duprRating === 'number' && (
-                <PreferenceItem
-                  label="DUPR"
-                  value={user.onboardingPreferences.duprRating.toFixed(3)}
-                />
-              )}
-              <PreferenceItem label="Play Style" value={initialForm.playStyle || 'Not set'} />
-              <PreferenceItem
-                label="Availability"
-                value={availability.length ? availability.join(' · ') : 'Not set'}
-              />
-              {!availability.length ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Set availability in edit profile"
-                  onPress={() => setEditVisible(true)}
-                  style={({ pressed }) => [styles.availabilityAction, pressed && styles.pressed]}
-                >
-                  <Text style={styles.sectionEditText}>Set Availability</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </SectionCard>
-
-          <SectionCard title="Match Stats">
-            <View style={styles.activityRow}>
-              <ActivityItem
-                icon="account-check-outline"
-                count={activity.completed}
-                label="Completed"
-                onPress={() => navigation.navigate('Home', { screen: 'Dashboard' })}
-              />
-              <ActivityItem
-                icon="account-multiple-outline"
-                count={activity.joined}
-                label="Joined"
-              />
-              <ActivityItem icon="whistle-outline" count={activity.hosted} label="Hosted" />
-            </View>
-          </SectionCard>
-
-          <SectionCard title="Account">
-            <AccountRow
-              icon="logout"
-              label="Log Out"
-              onPress={confirmLogOut}
-              loading={logoutMutation.isPending}
-            />
-            <View style={styles.accountDivider} />
-            <AccountRow
-              icon="delete-outline"
-              label="Delete Account"
-              onPress={confirmDelete}
-              destructive
-            />
-          </SectionCard>
+            )}
+          </View>
+          <SectionHeading label="YOUR CLUB RECORD" />
+          <View style={styles.panel}>
+            {matches.isLoading ? (
+              <ActivityIndicator color={Theme.PRIMARY} />
+            ) : matches.isError ? (
+              <>
+                <Text style={styles.small}>Your match record is unavailable.</Text>
+                <Button onPress={() => void matches.refetch()}>Retry</Button>
+              </>
+            ) : (
+              <View style={styles.record}>
+                <Stat label="Past matches" count={joined + hosted} />
+                <Stat label="Joined" count={joined} />
+                <Stat label="Hosted" count={hosted} />
+              </View>
+            )}
+          </View>
         </ScrollView>
       </TabScrollContent>
 
@@ -739,304 +651,111 @@ export function Profile() {
         <EditProfileModal
           visible={editVisible}
           initialForm={initialForm}
+          preferences={ratings}
           saving={saveMutation.isPending}
           onClose={() => !saveMutation.isPending && setEditVisible(false)}
-          onSave={(form) => saveMutation.mutate(form)}
+          onSave={(form, changes) => saveMutation.mutate({ form, ratings: changes })}
         />
       ) : null}
-      {deleteConfirmationVisible && (
-        <DeleteAccountConfirmation
-          onClose={() => setDeleteConfirmationVisible(false)}
-          onDeleted={() => {
-            setDeleteConfirmationVisible(false);
-            navigation.getParent()?.reset({ index: 0, routes: [{ name: 'Landing' }] });
-          }}
-        />
-      )}
     </SafeAreaView>
   );
 }
 
-function PreferenceItem({ label, value }: { label: string; value: string }) {
+function SectionHeading({ label }: { label: string }) {
   return (
-    <View style={styles.preferenceItem}>
-      <Text style={styles.preferenceLabel}>{label}</Text>
-      <Text style={styles.preferenceValue}>{value}</Text>
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.eyebrow}>
+        {label}
+      </Text>
     </View>
   );
 }
 
-function ActivityItem({
-  icon,
-  count,
-  label,
-  onPress,
-}: {
-  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-  count: number;
-  label: string;
-  onPress?: () => void;
-}) {
-  const content = (
-    <>
-      <MaterialCommunityIcons name={icon} size={22} color={Theme.PRIMARY} />
-      <Text style={styles.activityCount}>{count}</Text>
-      <Text style={styles.activityLabel}>{label}</Text>
-    </>
+function PreferenceItem({ label, value }: { label: string; value?: string }) {
+  return (
+    <View style={styles.preference}>
+      <Text style={styles.small}>{label}</Text>
+      <Text style={styles.value}>{value}</Text>
+    </View>
   );
-  return onPress ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label} matches, ${count}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.activityItem, pressed && styles.pressed]}
-    >
-      {content}
-    </Pressable>
-  ) : (
-    <View style={styles.activityItem}>{content}</View>
+}
+
+function Stat({ label, count }: { label: string; count: number }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.count}>{count}</Text>
+      <Text style={[styles.small, styles.center]}>{label}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: Theme.BACKGROUND },
+  safeArea: { flex: 1, backgroundColor: '#F8F6EF' },
   scrollView: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 24, gap: 16 },
-  screenTitle: { color: Theme.PRIMARY, fontSize: 28, lineHeight: 34, fontWeight: '800' },
-  profileHeader: { alignItems: 'center', paddingVertical: 8 },
-  avatarFrame: {
-    width: 132,
-    height: 132,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 66,
-    borderWidth: 1,
-    borderColor: `${Theme.PRIMARY}20`,
-  },
-  avatarHalo: {
-    position: 'absolute',
-    width: 112,
-    height: 112,
-    borderRadius: 56,
-    backgroundColor: Theme.PRIMARY,
-    opacity: 0.06,
-  },
-  avatar: { backgroundColor: Theme.PRIMARY_LIGHT, borderWidth: 3, borderColor: Theme.SURFACE },
-  avatarFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Theme.PRIMARY,
-    borderWidth: 3,
-    borderColor: Theme.SURFACE,
-    shadowColor: Theme.TEXT,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.14,
-    shadowRadius: 9,
-    elevation: 3,
-  },
-  avatarInitials: { color: Theme.SURFACE, fontWeight: '800' },
-  avatarBadge: { position: 'absolute', right: 8, bottom: 8, opacity: 0.8 },
-  displayName: {
-    marginTop: 12,
-    color: Theme.TEXT,
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  locationRow: {
-    maxWidth: '100%',
-    minHeight: 28,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  locationText: { flexShrink: 1, color: Theme.SUB_TEXT_COLOR, fontSize: 15, textAlign: 'center' },
-  sportBadges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 6,
-  },
-  sportBadge: {
-    maxWidth: '100%',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  sportBadgeText: {
-    color: Theme.PRIMARY,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  statusPill: {
-    maxWidth: '100%',
-    marginTop: 5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Theme.PRIMARY },
-  statusText: { flexShrink: 1, color: Theme.PRIMARY, fontSize: 13, fontWeight: '700' },
-  bio: {
-    marginTop: 8,
-    maxWidth: 300,
-    textAlign: 'center',
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  editButton: { maxWidth: '100%', marginTop: 10, borderRadius: 14 },
-  editButtonContent: { minHeight: 48, paddingHorizontal: 18 },
-  completionCard: {
-    flexDirection: 'row',
-    gap: 12,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Theme.PRIMARY_BORDER,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  completionIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Theme.SURFACE,
-  },
-  completionCopy: { flex: 1 },
-  completionTitle: { color: Theme.TEXT, fontSize: 15, fontWeight: '800' },
-  completionText: { marginTop: 2, color: Theme.SUB_TEXT_COLOR, fontSize: 13, lineHeight: 18 },
-  inlineAction: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
-  inlineActionText: { color: Theme.PRIMARY, fontWeight: '800' },
-  dismissButton: {
+  content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 12 },
+  flex: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  header: { marginBottom: 8 },
+  stacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  gear: {
     width: 44,
     height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -8,
-    marginRight: -8,
+    backgroundColor: '#E4EDDC',
   },
-  sectionCard: {
-    padding: 16,
-    borderRadius: 18,
+  eyebrow: { color: '#607570', fontSize: 10, fontWeight: '700', letterSpacing: 1.8 },
+  title: {
+    fontWeight: '700',
+    fontSize: 25,
+    lineHeight: 31,
+    letterSpacing: -0.8,
+    color: Theme.PRIMARY,
+    marginTop: 5,
+  },
+  section: { marginTop: 14 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { height: 8, width: 8, borderRadius: 4, backgroundColor: '#388157' },
+  away: { backgroundColor: '#978457' },
+  statusText: { fontSize: 14, color: Theme.PRIMARY, fontWeight: '600', flexShrink: 1 },
+  edit: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 6 },
+  link: { color: Theme.PRIMARY, fontSize: 14, fontWeight: '600' },
+  pressed: { opacity: 0.6 },
+  panel: {
+    backgroundColor: '#FFFEFA',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Theme.PRIMARY_BORDER,
-    backgroundColor: Theme.SURFACE,
+    borderColor: '#E4E3D8',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  sectionTitle: {
-    flex: 1,
-    color: '#202C30',
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '600',
-  },
-  sectionEdit: {
-    minHeight: 44,
-    minWidth: 44,
-    marginVertical: -9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  sectionEditText: { color: Theme.PRIMARY, fontSize: 13, lineHeight: 18, fontWeight: '500' },
-  sportsList: { gap: 10 },
-  sportRow: {
-    minHeight: 38,
+  sport: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    borderBottomColor: '#E4E3D8',
+    borderBottomWidth: 1,
+    paddingVertical: 12,
   },
-  sportIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Theme.PRIMARY_LIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Theme.PRIMARY_LIGHT,
   },
-  sportName: { flex: 1, color: '#202C30', fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  skillBadge: {
-    flexShrink: 1,
-    maxWidth: '50%',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  skillText: {
-    color: Theme.PRIMARY,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  preferencesGrid: {
-    marginTop: 14,
-    paddingTop: 14,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: '4%',
-    rowGap: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Theme.PRIMARY_BORDER,
-  },
-  preferenceItem: { width: '48%', gap: 4 },
-  preferenceLabel: { color: Theme.SUB_TEXT_COLOR, fontSize: 12, lineHeight: 17 },
-  preferenceValue: { color: '#202C30', fontSize: 15, lineHeight: 21, fontWeight: '500' },
-  availabilityAction: {
-    width: '48%',
-    minHeight: 44,
-    alignSelf: 'center',
-    justifyContent: 'center',
-  },
-  activityRow: { flexDirection: 'row', gap: 8 },
-  activityItem: {
-    flex: 1,
-    minHeight: 84,
-    minWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: Theme.PRIMARY_LIGHT,
-  },
-  activityCount: {
-    marginTop: 3,
-    color: Theme.PRIMARY,
-    fontSize: 24,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  activityLabel: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  accountRow: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  accountLabel: { flex: 1, color: '#202C30', fontSize: 15, fontWeight: '500' },
-  destructiveLabel: { color: '#B42318' },
-  accountDivider: { height: StyleSheet.hairlineWidth, backgroundColor: Theme.PRIMARY_BORDER },
-  pressed: { opacity: 0.65 },
-  emptyText: { color: Theme.SUB_TEXT_COLOR, fontSize: 14, lineHeight: 20 },
+  sportName: { fontSize: 16, color: Theme.PRIMARY, fontWeight: '600' },
+  level: { color: Theme.PRIMARY, fontSize: 14, maxWidth: '42%' },
+  small: { color: '#5A6D65', fontSize: 13, lineHeight: 19 },
+  preferences: { flexDirection: 'row', gap: 12, paddingTop: 8 },
+  preference: { flexGrow: 1, flexBasis: 'auto', flexShrink: 1, gap: 4, paddingVertical: 9 },
+  value: { fontSize: 15, lineHeight: 21, color: Theme.PRIMARY, fontWeight: '500' },
+  record: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 10 },
+  stat: { flex: 1, alignItems: 'center' },
+  count: { fontSize: 26, fontWeight: '700', marginBottom: 4, color: Theme.PRIMARY },
+  center: { textAlign: 'center' },
   stateContainer: {
     flex: 1,
     alignItems: 'center',

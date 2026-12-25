@@ -52,10 +52,12 @@ export function UpcomingMatchCard({
   match,
   onPress,
   dateTimeLabel,
+  dashboard = false,
 }: {
   match: UpcomingMatchCardData;
   onPress?: () => void;
   dateTimeLabel?: string;
+  dashboard?: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
   const startDate = match.startsAt?.toDate();
@@ -91,9 +93,13 @@ export function UpcomingMatchCard({
       accessibilityLabel={`${onPress ? 'View upcoming match' : 'Match preview'} ${match.matchName}, ${sportLabel}, ${dateTime}, ${formatSkillLevel(match.skillLevel)}, ${match.matchCourtLocation.name}, ${hostId === userId ? 'hosting, ' : ''}${playersNeededLabel}${ratingsAccessibilitySuffix(match)}`}
       disabled={!onPress}
       onPress={onPress}
-      style={({ pressed }) => [styles.upcomingMatchCard, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.upcomingMatchCard,
+        dashboard && styles.dashboardUpcomingMatchCard,
+        pressed && styles.pressed,
+      ]}
     >
-      <View style={styles.matchCardTopRow}>
+      <View style={[styles.matchCardTopRow, dashboard && styles.dashboardMatchCardTopRow]}>
         <View style={styles.dateBadge}>
           <Text style={styles.dateMonth}>{month}</Text>
           <Text style={styles.dateDay}>{day}</Text>
@@ -116,8 +122,11 @@ export function UpcomingMatchCard({
         {fontScale < 1.3 && match.sport ? <UpcomingMatchArtwork sport={match.sport} /> : null}
       </View>
 
-      <View style={styles.upcomingBody}>
-        <Text style={styles.matchTitle} numberOfLines={2}>
+      <View style={[styles.upcomingBody, dashboard && styles.dashboardUpcomingBody]}>
+        <Text
+          style={[styles.matchTitle, dashboard && styles.dashboardMatchTitle]}
+          numberOfLines={2}
+        >
           {match.matchName}
         </Text>
         <View style={styles.detailRow}>
@@ -133,7 +142,7 @@ export function UpcomingMatchCard({
           </Text>
         </View>
         <MatchRatings match={match} />
-        <View style={styles.upcomingFooter}>
+        <View style={[styles.upcomingFooter, dashboard && styles.dashboardUpcomingFooter]}>
           <View style={styles.openSpotsBadge}>
             <Text style={styles.openSpotsText}>{playersNeededLabel}</Text>
           </View>
@@ -212,6 +221,26 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 10,
     elevation: 1,
+  },
+  dashboardUpcomingMatchCard: {
+    borderRadius: 20,
+    borderColor: '#E4E3D8',
+    backgroundColor: '#FFFEFA',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  dashboardMatchCardTopRow: {
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    backgroundColor: '#103B32',
+  },
+  dashboardUpcomingBody: { paddingHorizontal: 18, paddingVertical: 16 },
+  dashboardMatchTitle: { color: Theme.PRIMARY, fontWeight: '600' },
+  dashboardUpcomingFooter: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E4E3D8',
   },
   matchCardTopRow: {
     flexDirection: 'row',

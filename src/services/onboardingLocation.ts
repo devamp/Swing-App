@@ -1,6 +1,25 @@
 import * as Location from 'expo-location';
 import { hasCoordinates } from './matchService/nearbyMatches';
 
+export async function getLocationName(point: { latitude: number; longitude: number }) {
+  try {
+    const [place] = await Location.reverseGeocodeAsync({
+      latitude: point.latitude,
+      longitude: point.longitude,
+    });
+    if (!place) return null;
+    // Use area names only. A placemark name can contain a house number.
+    const city = place.city?.trim() || place.district?.trim() || place.subregion?.trim();
+    const region = place.region?.trim();
+    return (
+      [city, region !== city && region].filter(Boolean).join(', ') || place.country?.trim() || null
+    );
+  } catch {
+    // Matching still works offline or when the geocoder isn't available.
+    return null;
+  }
+}
+
 export async function requestSearchLocation(isActive: () => boolean, returning = false) {
   if (!(await Location.hasServicesEnabledAsync())) return 'disabled';
   let permission = await Location.getForegroundPermissionsAsync();

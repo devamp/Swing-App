@@ -1,19 +1,53 @@
-import { MatchRatings, ratingsAccessibilitySuffix } from './MatchRatings';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
+import { useQueries } from '@tanstack/react-query';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { MyMatch } from '../data/myMatches';
+import { userService } from '../services/userService';
 import Theme from '../theme';
 import MatchPlayerAvatar from './MatchPlayerAvatar';
 import { formatSkillLevel } from './MatchCards';
+import { MatchRatings, ratingsAccessibilitySuffix } from './MatchRatings';
 
-export default function MyMatchCard({ item, onPress }: { item: MyMatch; onPress: () => void }) {
+const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+
+function PlayerStack({ players }: Pick<MyMatch, 'players'>) {
+  const visible = players.slice(0, 4);
+  const remaining = players.length - visible.length;
+  const unknown = visible.filter(({ name }) => name === 'Player');
+  const profiles = useQueries({
+    queries: unknown.map(({ id }) => ({
+      queryKey: ['matchPlayer', id],
+      queryFn: () => userService.getUserById(id),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+  });
+
+  return (
+    <View style={styles.avatars}>
+      {visible.map((player, index) => {
+        const name = profiles[unknown.indexOf(player)]?.data?.username?.trim() || player.name;
+        return (
+          <View
+            key={player.id}
+            style={{ marginLeft: index === 0 ? 0 : -9, zIndex: visible.length - index }}
+          >
+            <MatchPlayerAvatar player={{ id: player.id, name }} size={28} />
+          </View>
+        );
+      })}
+      {remaining > 0 && <Text style={styles.overflow}>+{remaining}</Text>}
+    </View>
+  );
+}
+
+function MyMatchCard({ item, onPress }: { item: MyMatch; onPress: () => void }) {
   const { match, players, role } = item;
   const { fontScale, width } = useWindowDimensions();
   const compact = width < 360 || fontScale > 1.3;
   const date = match.startsAt.toDate();
-  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
-    date,
-  );
+  const time = timeFormat.format(date);
   const sport = match.sport === 'tennis' ? 'Tennis' : 'Pickleball';
   const spots = match.playersNeeded;
 
@@ -75,16 +109,7 @@ export default function MyMatchCard({ item, onPress }: { item: MyMatch; onPress:
       <MatchRatings match={match} />
       <View style={styles.footer}>
         <View style={styles.playersRow}>
-          <View style={styles.avatars}>
-            {players.map((player, index) => (
-              <View
-                key={player.id}
-                style={{ marginLeft: index === 0 ? 0 : -9, zIndex: players.length - index }}
-              >
-                <MatchPlayerAvatar player={player} size={28} />
-              </View>
-            ))}
-          </View>
+          <PlayerStack players={players} />
           <Text style={styles.spots}>
             {spots > 0 ? `+${spots} ${spots === 1 ? 'spot' : 'spots'}` : 'All set!'}
           </Text>
@@ -97,6 +122,8 @@ export default function MyMatchCard({ item, onPress }: { item: MyMatch; onPress:
     </Pressable>
   );
 }
+
+export default memo(MyMatchCard);
 
 const styles = StyleSheet.create({
   card: {
@@ -169,8 +196,9 @@ const styles = StyleSheet.create({
     marginTop: 9,
     paddingTop: 8,
   },
-  playersRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  avatars: { flexDirection: 'row' },
+  playersRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 },
+  avatars: { flexDirection: 'row', alignItems: 'center' },
+  overflow: { marginLeft: 3, color: Theme.PRIMARY, fontSize: 12, fontWeight: '700' },
   spots: { color: Theme.SUB_TEXT_COLOR, fontSize: 11, fontWeight: '500' },
   detailsLink: {
     flexDirection: 'row',

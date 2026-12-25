@@ -2,18 +2,16 @@ import { createStaticNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   Landing,
-  OnboardingChooseLocation,
-  OnboardingChooseSport,
   OnboardingMatchedPlayers,
   OnboardingMatchNotFound,
   OnboardingPlayerDetails,
-  OnboardingSkillAvailability,
   Home as Dashboard,
   Profile,
   FindMatches,
   CreateMatch,
   MatchDetail,
   MyMatches,
+  Settings,
 } from './screens';
 import { Onboarding } from './screens/onboarding/Onboarding';
 import { SignUp } from './screens/SignUp';
@@ -131,24 +129,6 @@ const RootStack = createNativeStackNavigator({
         headerShown: false,
       },
     },
-    OnboardingChooseSport: {
-      screen: OnboardingChooseSport,
-      options: {
-        headerShown: false,
-      },
-    },
-    OnboardingChooseLocation: {
-      screen: OnboardingChooseLocation,
-      options: {
-        headerShown: false,
-      },
-    },
-    OnboardingSkillAvailability: {
-      screen: OnboardingSkillAvailability,
-      options: {
-        headerShown: false,
-      },
-    },
     OnboardingMatchedPlayers: {
       screen: OnboardingMatchedPlayers,
       options: {
@@ -207,6 +187,10 @@ const RootStack = createNativeStackNavigator({
       options: {
         headerShown: false,
       },
+    },
+    Settings: {
+      screen: Settings,
+      options: { headerShown: false },
     },
   },
 });

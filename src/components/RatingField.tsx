@@ -24,6 +24,7 @@ export function RatingField({
 }: {
   system: Rating['system'];
   invalid: boolean;
+  disabled?: boolean;
   value: string;
   onChangeText: (value: string) => void;
 }) {

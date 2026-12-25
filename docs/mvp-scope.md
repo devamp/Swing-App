@@ -55,7 +55,7 @@ A local tennis or pickleball player can create an account, find a suitable upcom
 
 ### Explicitly deferred
 
-Player directory and player-to-match invitations; chat and direct messages; push notifications and reminders; social login; profile photo uploads; ratings/rankings; payments; court reservations; leagues/tournaments; background or live location; national city search; and a web release.
+Player directory and player-to-match invitations; chat and direct messages; push notifications and reminders; social login; profile photo uploads; automated ratings and rankings; payments; court reservations; leagues/tournaments; background or live location; national city search; and a web release.
 
 ### Scope rules
 
@@ -76,7 +76,7 @@ Implemented means present and connected in source. Live behavior still requires 
 | App foundation | Expo SDK 56, React Native 0.85, TypeScript, React Navigation, Paper theme, React Query, splash/assets, and Dashboard / Play Map / Profile tabs. | E1, E2 |
 | Onboarding screens | Sport selection including both sports; current-location request or Portland selection; 5/10/25-mile radius; skill and play-style selection; result, empty, and signup prompt screens. | E6 |
 | Account basics | Firebase email/password signup and login, input validation, password visibility, display-name creation, and persisted user preference document. Logout is connected. | E3 |
-| Profile editing | Read and subscribe to the user document; edit display name, general area, bio, sport skill, game type, play style, typical availability, and availability status; initials avatar. | E4, E10 |
+| Profile editing | Read and subscribe to the user document; edit display name, general area, sport skill, optional self-reported ratings (USTA/NTRP or UTR for tennis, DUPR for pickleball), game type, play style, typical availability, and availability status; initials avatar. | E4, E10 |
 | Host a real match | Firestore court loading and searchable court/map picker; date/time selection; sport, skill, game type, players needed, name and note; future-time validation and Firestore match creation. | E5, E8 |
 | View / delete hosted match | Read detail by match ID; host-only delete control and service-side ownership check; transactional deletion with hosted-count decrement and cache invalidation. | E5, E9 |
 | Dashboard discovery | Fetch future Firestore matches; filter out own, expired and full matches; calculate viewer-relative distance; show nearest two results and next hosted game; loading/error/retry states. | E5, E7 |
