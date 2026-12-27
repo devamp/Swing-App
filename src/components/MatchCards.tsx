@@ -3,6 +3,7 @@ import MaterialCommunityIcons from '@react-native-vector-icons/material-design-i
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { FoundMatch } from '../services/matchService/types';
 import Theme from '../theme';
+import CourtBackground from './CourtBackground';
 import UpcomingMatchArtwork from './UpcomingMatchArtwork';
 import { authService } from '../services';
 
@@ -87,19 +88,67 @@ export function UpcomingMatchCard({
   const hostId = match.userId;
   const userId = authService.getCurrentUser()?.uid;
 
+  if (dashboard && onPress) {
+    const hosting = hostId === userId;
+    const joined = new Set([hostId, ...(match.members ?? [])]).size;
+    const capacity = joined + spots;
+    const format = [sportLabel, match.gameType, formatSkillLevel(match.skillLevel)]
+      .filter(Boolean)
+      .join(' · ');
+    const venue = match.matchCourtLocation.name || 'Location to be confirmed';
+
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`View match, ${dateTime}, ${venue}, ${match.matchName}, ${format}, ${hosting ? 'hosting, ' : ''}${joined} of ${capacity} players, ${playersNeededLabel}${ratingsAccessibilitySuffix(match)}`}
+        onPress={onPress}
+        style={({ pressed }) => [styles.featured, pressed && styles.pressed]}
+      >
+        <CourtBackground variant="card" />
+        <View style={styles.featuredRow}>
+          <Text style={styles.featuredSport}>{format}</Text>
+          {hosting && <Text style={styles.hostBadge}>Hosting</Text>}
+        </View>
+        <Text style={styles.featuredTime}>{dateTime}</Text>
+        <View style={styles.venueRow}>
+          <MaterialCommunityIcons name="map-marker-outline" size={19} color={Theme.GOLD} />
+          <Text style={styles.featuredVenue}>{venue}</Text>
+        </View>
+        {match.matchName && match.matchName !== venue ? (
+          <Text style={styles.featuredName} numberOfLines={2}>
+            {match.matchName}
+          </Text>
+        ) : null}
+        <MatchRatings match={match} color={Theme.IVORY} backgroundColor="#FFFFFF1A" />
+        <View style={[styles.featuredRow, styles.featuredFooter]}>
+          <View style={styles.participation}>
+            {capacity <= 9 && (
+              <View style={styles.roster} aria-hidden>
+                {Array.from({ length: capacity }, (_, index) => (
+                  <View key={index} style={[styles.seat, index < joined && styles.filledSeat]} />
+                ))}
+              </View>
+            )}
+            <Text style={styles.spotsLabel}>{playersNeededLabel}</Text>
+          </View>
+          <View style={styles.viewMatch}>
+            <Text style={styles.viewMatchLabel}>View match</Text>
+            <MaterialCommunityIcons name="arrow-right" size={17} color={Theme.EVERGREEN} />
+          </View>
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={`${onPress ? 'View upcoming match' : 'Match preview'} ${match.matchName}, ${sportLabel}, ${dateTime}, ${formatSkillLevel(match.skillLevel)}, ${match.matchCourtLocation.name}, ${hostId === userId ? 'hosting, ' : ''}${playersNeededLabel}${ratingsAccessibilitySuffix(match)}`}
       disabled={!onPress}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.upcomingMatchCard,
-        dashboard && styles.dashboardUpcomingMatchCard,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.upcomingMatchCard, pressed && styles.pressed]}
     >
-      <View style={[styles.matchCardTopRow, dashboard && styles.dashboardMatchCardTopRow]}>
+      <View style={styles.matchCardTopRow}>
         <View style={styles.dateBadge}>
           <Text style={styles.dateMonth}>{month}</Text>
           <Text style={styles.dateDay}>{day}</Text>
@@ -122,11 +171,8 @@ export function UpcomingMatchCard({
         {fontScale < 1.3 && match.sport ? <UpcomingMatchArtwork sport={match.sport} /> : null}
       </View>
 
-      <View style={[styles.upcomingBody, dashboard && styles.dashboardUpcomingBody]}>
-        <Text
-          style={[styles.matchTitle, dashboard && styles.dashboardMatchTitle]}
-          numberOfLines={2}
-        >
+      <View style={styles.upcomingBody}>
+        <Text style={styles.matchTitle} numberOfLines={2}>
           {match.matchName}
         </Text>
         <View style={styles.detailRow}>
@@ -142,7 +188,7 @@ export function UpcomingMatchCard({
           </Text>
         </View>
         <MatchRatings match={match} />
-        <View style={[styles.upcomingFooter, dashboard && styles.dashboardUpcomingFooter]}>
+        <View style={styles.upcomingFooter}>
           <View style={styles.openSpotsBadge}>
             <Text style={styles.openSpotsText}>{playersNeededLabel}</Text>
           </View>
@@ -222,26 +268,58 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 1,
   },
-  dashboardUpcomingMatchCard: {
-    borderRadius: 20,
-    borderColor: '#E4E3D8',
-    backgroundColor: '#FFFEFA',
-    shadowOpacity: 0,
-    elevation: 0,
+  featured: {
+    backgroundColor: Theme.EVERGREEN,
+    borderRadius: 24,
+    padding: 20,
+    overflow: 'hidden',
   },
-  dashboardMatchCardTopRow: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    backgroundColor: '#103B32',
+  featuredRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
   },
-  dashboardUpcomingBody: { paddingHorizontal: 18, paddingVertical: 16 },
-  dashboardMatchTitle: { color: Theme.PRIMARY, fontWeight: '600' },
-  dashboardUpcomingFooter: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E4E3D8',
+  featuredSport: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: Theme.ON_PRIMARY_MUTED,
+    flexShrink: 1,
   },
+  hostBadge: {
+    backgroundColor: Theme.GOLD,
+    color: Theme.EVERGREEN,
+    borderRadius: 14,
+    overflow: 'hidden',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  featuredTime: { ...Theme.styles.brandTitle, color: Theme.IVORY, marginTop: 12 },
+  venueRow: { flexDirection: 'row', gap: 5, alignItems: 'center', marginTop: 5 },
+  featuredVenue: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', color: Theme.IVORY },
+  featuredName: { marginTop: 6, fontSize: 14, lineHeight: 20, color: Theme.ON_PRIMARY_MUTED },
+  featuredFooter: { marginTop: 16, borderTopWidth: 1, borderTopColor: '#FFFFFF33', paddingTop: 14 },
+  participation: { gap: 6 },
+  roster: { flexDirection: 'row', gap: 4 },
+  seat: { width: 10, height: 10, borderWidth: 1, borderRadius: 5, borderColor: Theme.GOLD },
+  filledSeat: { backgroundColor: Theme.GOLD },
+  spotsLabel: { color: Theme.IVORY, fontWeight: '600', fontSize: 13 },
+  viewMatch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    minHeight: 42,
+    paddingVertical: 8,
+    backgroundColor: Theme.IVORY,
+    maxWidth: '100%',
+  },
+  viewMatchLabel: { flexShrink: 1, color: Theme.EVERGREEN, fontWeight: '700', fontSize: 14 },
   matchCardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',

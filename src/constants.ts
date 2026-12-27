@@ -1,4 +1,5 @@
 class Constants {
+  public static readonly NEARBY_RADIUS_MILES = 50;
   public static readonly PORTLAND = 'Portland, OR';
   public static readonly PORTLAND_CENTER = {
     label: Constants.PORTLAND,

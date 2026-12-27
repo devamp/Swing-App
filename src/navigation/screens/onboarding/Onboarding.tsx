@@ -1,9 +1,9 @@
 import { useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button } from 'react-native-paper';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import BrandButton from '../../../components/BrandButton';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
+import { OnboardingChoice } from './OnboardingChoice';
 import Theme from '../../../theme';
 import type { ProfileSkillLevel } from '../../../types';
 import type {
@@ -33,8 +33,7 @@ const steps = {
   },
   4: {
     title: 'Do you have a rating?',
-    description:
-      'Add your current rating to your profile if you know it. It’s optional and won’t affect your matches.',
+    description: 'Add your rating to your profile if you know it. It won’t affect your matches.',
   },
   5: { title: 'How do you like to play?', description: 'Choose the matches you’d like to see.' },
 };
@@ -65,7 +64,6 @@ export function Onboarding() {
   const [tennisSystem, setTennisSystem] = useState<TennisSystem>('USTA');
   const [tennisDrafts, setTennisDrafts] = useState({ USTA: '', UTR: '' });
   const [dupr, setDupr] = useState('');
-  const lastSearchKey = useRef<string | null>(null);
   const showTennis = selectedSport !== 'Pickleball';
   const showDupr = selectedSport !== 'Tennis';
   const tennisRating = showTennis
@@ -113,17 +111,14 @@ export function Onboarding() {
         (tennisSystem === 'USTA' ? { ustaRating: tennisRating } : { utrRating: tennisRating })),
       ...(duprRating !== undefined && { duprRating }),
     };
-    const searchKey = JSON.stringify([selectedSport, searchCriteria, skillLevel, format]);
-    const skipSearchDelay = searchKey === lastSearchKey.current;
-    lastSearchKey.current = searchKey;
-    navigation.navigate('OnboardingMatchedPlayers', { ...params, skipSearchDelay });
+    navigation.navigate('OnboardingMatchedPlayers', params);
   };
 
   return (
-    <SafeAreaView style={Theme.styles.appContainer}>
+    <SafeAreaView style={styles.screen}>
       <ScrollView
         ref={scroll}
-        style={Theme.styles.scrollView}
+        style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -154,8 +149,9 @@ export function Onboarding() {
             {showTennis && (
               <View style={styles.tennisSection}>
                 <Text style={styles.label}>Tennis rating</Text>
-                <TennisRatingSlider value={tennisSystem} onChange={setTennisSystem} />
+                <TennisRatingSlider warmSurface value={tennisSystem} onChange={setTennisSystem} />
                 <RatingField
+                  warmSurface
                   system={tennisSystem}
                   value={tennisDrafts[tennisSystem]}
                   onChangeText={(text) =>
@@ -167,6 +163,7 @@ export function Onboarding() {
             )}
             {showDupr && (
               <RatingField
+                warmSurface
                 system="DUPR"
                 value={dupr}
                 onChangeText={setDupr}
@@ -176,23 +173,17 @@ export function Onboarding() {
           </>
         )}
         {step === 5 && <Options choices={formats} value={format} onSelect={setFormat} />}
-        <Button
-          mode="contained"
-          icon={step === 5 ? 'account-search-outline' : 'chevron-right'}
-          buttonColor={Theme.PRIMARY}
-          textColor={Theme.SURFACE}
-          style={styles.button}
-          contentStyle={[styles.buttonContent, step !== 5 && styles.reverse]}
-          labelStyle={styles.buttonText}
+        <BrandButton
           onPress={advance}
           disabled={!ready}
-        >
-          {step === 5
-            ? 'Find Matches'
-            : step === 4 && tennisRating === undefined && duprRating === undefined
-              ? 'Skip for now'
-              : 'Continue'}
-        </Button>
+          label={
+            step === 5
+              ? 'Find Matches'
+              : step === 4 && tennisRating === undefined && duprRating === undefined
+                ? 'Skip for now'
+                : 'Continue'
+          }
+        />
       </ScrollView>
     </SafeAreaView>
   );
@@ -209,53 +200,24 @@ function Options<T extends string>({
 }) {
   return (
     <View style={styles.options}>
-      {(Object.keys(choices) as T[]).map((option) => {
-        const selected = value === option;
-        return (
-          <Pressable
-            key={option}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            onPress={() => onSelect(option)}
-            style={[styles.option, selected && styles.selected]}
-          >
-            <View style={styles.copy}>
-              <Text style={[styles.label, selected && styles.light]}>{option}</Text>
-              <Text style={[styles.hint, selected && styles.light]}>{choices[option]}</Text>
-            </View>
-            <MaterialCommunityIcons
-              name={selected ? 'check-circle' : 'circle-outline'}
-              size={24}
-              color={selected ? Theme.SURFACE : Theme.SECONDARY}
-            />
-          </Pressable>
-        );
-      })}
+      {(Object.keys(choices) as T[]).map((option) => (
+        <OnboardingChoice
+          key={option}
+          title={option}
+          description={choices[option]}
+          selected={value === option}
+          onPress={() => onSelect(option)}
+        />
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30, gap: 22 },
+  screen: { flex: 1, backgroundColor: Theme.IVORY },
+  scroll: { width: '100%', maxWidth: 540, alignSelf: 'center' },
+  content: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 30, gap: 26 },
   options: { gap: 12 },
   tennisSection: { gap: 12 },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: Theme.SURFACE,
-    borderWidth: 1,
-    borderColor: Theme.SECONDARY,
-    borderRadius: 18,
-    padding: 18,
-  },
-  selected: { backgroundColor: Theme.PRIMARY, borderColor: Theme.PRIMARY },
-  copy: { flexGrow: 1, flexShrink: 1, gap: 5 },
   label: { color: Theme.PRIMARY, fontWeight: '800', fontSize: 18 },
-  hint: { color: Theme.SUB_TEXT_COLOR, fontSize: 14, lineHeight: 20 },
-  light: { color: Theme.SURFACE },
-  button: { borderRadius: 16 },
-  buttonContent: { minHeight: 52 },
-  reverse: { flexDirection: 'row-reverse' },
-  buttonText: { fontSize: 16, fontWeight: '800' },
 });

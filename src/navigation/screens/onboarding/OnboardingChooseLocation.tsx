@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
-import {
-  ActivityIndicator,
-  AppState,
-  Linking,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { getLocationName, requestSearchLocation } from '../../../services/onboardingLocation';
 import Constants from '../../../constants';
 import Theme from '../../../theme';
+import { OnboardingChoice } from './OnboardingChoice';
 import type { SearchCriteria } from './OnboardingFlowTypes';
 
 type OnboardingChooseLocationProps = {
@@ -102,162 +94,53 @@ export function OnboardingChooseLocation({
     setSearchCriteria({ type: 'Manual', ...Constants.PORTLAND_CENTER });
   };
 
+  const selectedManual = searchCriteria?.type === 'Manual';
+
   return (
     <View style={styles.section}>
-      <Pressable
+      <OnboardingChoice
+        title="Use current location"
+        description={
+          isRequestingLocation
+            ? 'Finding your location…'
+            : selectedCurrent
+              ? (locationName ?? 'Using your current location')
+              : 'Allow location access to find matches near you.'
+        }
+        selected={selectedCurrent}
+        busy={isRequestingLocation}
         onPress={() => void selectCurrentLocation()}
-        style={[styles.optionButton, highlightCurrent && styles.selectedOptionButton]}
-        disabled={isRequestingLocation}
-        accessibilityRole="radio"
-        accessibilityState={{
-          checked: selectedCurrent,
-          busy: isRequestingLocation,
-          disabled: isRequestingLocation,
-        }}
-        accessibilityLabel="Use current location"
-        accessibilityValue={selectedCurrent && locationName ? { text: locationName } : undefined}
-        accessibilityHint="Allow Swing to find matches closest to you."
-      >
-        <MaterialCommunityIcons
-          name="map-marker-radius-outline"
-          size={24}
-          color={highlightCurrent ? Theme.SURFACE : Theme.PRIMARY}
-        />
-        <View style={styles.optionText}>
-          <Text style={[styles.optionTitle, highlightCurrent && styles.selectedOptionText]}>
-            Use current location
-          </Text>
-          <Text style={[styles.optionCopy, highlightCurrent && styles.selectedOptionText]}>
-            {isRequestingLocation
-              ? 'Finding your location…'
-              : selectedCurrent
-                ? (locationName ?? 'Using your current location')
-                : 'Allow location access to find matches near you.'}
-          </Text>
-        </View>
-        {isRequestingLocation ? (
-          <ActivityIndicator color={Theme.SURFACE} />
-        ) : selectedCurrent ? (
-          <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
-        ) : null}
-      </Pressable>
-
+        leading={
+          <MaterialCommunityIcons
+            name="map-marker-radius-outline"
+            size={24}
+            color={highlightCurrent ? Theme.GOLD : Theme.PRIMARY}
+          />
+        }
+      />
       {permissionMessage ? (
         <Text accessibilityRole="alert" style={styles.permissionMessage}>
           {permissionMessage}
         </Text>
       ) : null}
-
-      <View style={styles.dividerRow}>
-        <View style={styles.divider} />
-        <Text style={styles.dividerText}>OR</Text>
-        <View style={styles.divider} />
-      </View>
-
-      <Pressable
+      <OnboardingChoice
+        title="Portland, OR"
+        description="Use the city center without location access."
+        selected={selectedManual}
         onPress={setPortlandLocation}
-        style={[
-          styles.optionButton,
-          searchCriteria?.type === 'Manual' && styles.selectedOptionButton,
-        ]}
-        accessibilityRole="radio"
-        accessibilityState={{
-          checked: searchCriteria?.type === 'Manual',
-        }}
-        accessibilityLabel="Portland, Oregon"
-        accessibilityHint="Use the city center without location access."
-      >
-        <MaterialCommunityIcons
-          name="city-variant-outline"
-          size={24}
-          color={searchCriteria?.type === 'Manual' ? Theme.SURFACE : Theme.PRIMARY}
-        />
-
-        <View style={styles.optionText}>
-          <Text
-            style={[
-              styles.optionTitle,
-              searchCriteria?.type === 'Manual' && styles.selectedOptionText,
-            ]}
-          >
-            Portland, OR
-          </Text>
-
-          <Text
-            style={[
-              styles.optionCopy,
-              searchCriteria?.type === 'Manual' && styles.selectedOptionText,
-            ]}
-          >
-            Use the city center without location access.
-          </Text>
-        </View>
-
-        {searchCriteria?.type === 'Manual' && (
-          <MaterialCommunityIcons name="check-circle" size={22} color={Theme.SURFACE} />
-        )}
-      </Pressable>
+        leading={
+          <MaterialCommunityIcons
+            name="city-variant-outline"
+            size={24}
+            color={selectedManual ? Theme.GOLD : Theme.PRIMARY}
+          />
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    gap: 12,
-  },
-  optionButton: {
-    width: '100%',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Theme.SECONDARY,
-    minHeight: 76,
-    backgroundColor: Theme.SURFACE,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  selectedOptionButton: {
-    backgroundColor: Theme.PRIMARY,
-    borderColor: Theme.PRIMARY,
-  },
-  optionText: {
-    flex: 1,
-    gap: 3,
-  },
-  optionTitle: {
-    color: Theme.TEXT,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  optionCopy: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-    lineHeight: 19,
-    fontWeight: '500',
-  },
-  selectedOptionText: {
-    color: Theme.SURFACE,
-  },
-  permissionMessage: {
-    color: Theme.PRIMARY,
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  divider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: Theme.SECONDARY,
-  },
-  dividerText: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 12,
-    fontWeight: '800',
-  },
+  section: { gap: 12 },
+  permissionMessage: { color: Theme.DANGER, fontSize: 14, lineHeight: 20 },
 });

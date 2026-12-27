@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
-import { StyleSheet, Text, View } from 'react-native';
-import { IconButton } from 'react-native-paper';
+import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Theme from '../../../theme';
 
 type Props = {
@@ -16,31 +16,43 @@ export function OnboardingHeader({ step, title, description, onBack }: Props) {
     <View>
       <View style={styles.row}>
         {(onBack || navigation.canGoBack()) && (
-          <IconButton
-            icon="arrow-left"
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Back"
-            iconColor={Theme.PRIMARY}
-            style={styles.back}
+            style={({ pressed }) => [Theme.styles.brandBackButton, pressed && styles.pressed]}
             onPress={onBack ?? (() => navigation.goBack())}
-          />
+          >
+            <MaterialCommunityIcons name="arrow-left" size={22} color={Theme.PRIMARY} />
+          </Pressable>
         )}
-        <Text style={styles.step}>Step {step} of 5</Text>
-        {[1, 2, 3, 4, 5].map((index) => (
-          <View key={index} style={[styles.segment, index <= step && styles.filled]} />
-        ))}
+        <Text
+          accessibilityLabel={`Step ${step} of 5`}
+          style={[Theme.styles.brandEyebrow, styles.step]}
+        >
+          Step {step} of 5
+        </Text>
+        <View style={styles.progress}>
+          {[1, 2, 3, 4, 5].map((index) => (
+            <View key={index} style={[styles.segment, index <= step && styles.filled]} />
+          ))}
+        </View>
       </View>
-      <Text accessibilityRole="header" style={Theme.styles.screenHeader}>
+      {step === 4 && <Text style={[Theme.styles.brandEyebrow, styles.optional]}>Optional</Text>}
+      <Text accessibilityRole="header" style={Theme.styles.brandTitle}>
         {title}
       </Text>
-      <Text style={Theme.styles.subtext}>{description}</Text>
+      <Text style={styles.description}>{description}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 },
-  back: { margin: 0, marginLeft: -10 },
-  step: { color: Theme.PRIMARY, fontSize: 14, fontWeight: '700', marginRight: 10 },
-  segment: { height: 5, borderRadius: 3, flex: 1, backgroundColor: Theme.PRIMARY_BORDER },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 28 },
+  pressed: { opacity: 0.75 },
+  step: { color: Theme.PRIMARY, flexShrink: 1, letterSpacing: 1.4 },
+  progress: { flex: 1, minWidth: 70, flexDirection: 'row', gap: 5 },
+  segment: { height: 4, borderRadius: 2, flex: 1, backgroundColor: Theme.PRIMARY_BORDER },
   filled: { backgroundColor: Theme.PRIMARY },
+  optional: { color: Theme.PRIMARY, marginBottom: 8 },
+  description: { color: Theme.SUB_TEXT_COLOR, fontSize: 16, lineHeight: 23, marginTop: 10 },
 });

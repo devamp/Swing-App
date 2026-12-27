@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   card: {
     padding: 12,
     borderRadius: 18,
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: Theme.WARM_WHITE,
     borderColor: Theme.PRIMARY_BORDER,
     borderWidth: StyleSheet.hairlineWidth,
     shadowColor: Theme.PRIMARY,
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   hostName: { flexBasis: 90, flexGrow: 1, fontSize: 15 },
   ratingBadge: {
     maxWidth: '100%',
-    backgroundColor: '#DFF599',
+    backgroundColor: Theme.GOLD,
     borderRadius: 14,
     paddingHorizontal: 10,
     paddingVertical: 6,

@@ -116,7 +116,7 @@ export default function OnboardingMatchLocation({ matchDetails, searchCriteria, 
 const styles = StyleSheet.create({
   card: {
     borderRadius: 18,
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: Theme.WARM_WHITE,
     borderColor: Theme.PRIMARY_BORDER,
     borderWidth: 1,
     overflow: 'hidden',

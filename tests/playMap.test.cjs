@@ -280,6 +280,49 @@ function joinService(initial, currentUser = 'viewer') {
   return { service, state: () => ({ record, joined, writes }) };
 }
 
+test('dashboard and onboarding include only matches within 50 miles of the selected center', async () => {
+  const { selectNearbyMatches } = load('services/matchService/nearbyMatches.ts');
+  const { service } = joinService(null, null);
+  const portland = { type: 'Manual', ...load('constants.ts').default.PORTLAND_CENTER };
+  const current = {
+    type: 'Current',
+    label: 'Current location',
+    latitude: 47.6,
+    longitude: -122.33,
+  };
+  const preferences = {
+    selectedSport: 'Tennis',
+    skillLevel: 'Intermediate',
+    playStyles: ['Singles'],
+  };
+  const at = (id, center, miles) =>
+    game(id, {
+      gameType: 'Singles',
+      startsAt: { toMillis: () => Date.now() + 3600000 },
+      matchCourtLocation: {
+        distanceMiles: 1,
+        courtLocation: {
+          latitude: center.latitude + (miles / 3958.8) * (180 / Math.PI),
+          longitude: center.longitude,
+        },
+      },
+    });
+  for (const [searchCriteria, other] of [
+    [current, portland],
+    [portland, current],
+  ]) {
+    const search = () => service.findOnboardingMatches({ ...preferences, searchCriteria });
+    const games = [at('other center', other, 0), at('outside', searchCriteria, 50.001)];
+    service.getDiscoverableMatches = async () => games;
+    const dashboard = () => ids(selectNearbyMatches(games, searchCriteria, 'viewer').slice(0, 3));
+    assert.deepEqual(dashboard(), []);
+    assert.deepEqual(ids(await search()), []);
+    games.push(at('boundary', searchCriteria, 50), at('inside', searchCriteria, 49.999));
+    assert.deepEqual(dashboard(), ['inside', 'boundary']);
+    assert.deepEqual(ids(await search()), ['inside', 'boundary']);
+  }
+});
+
 test('duplicate concurrent joins consume one spot and increment membership once', async () => {
   const { service, state } = joinService({ playersNeeded: 2 });
   const attempts = await Promise.allSettled([

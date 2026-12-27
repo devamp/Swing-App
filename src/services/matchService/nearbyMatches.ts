@@ -71,7 +71,8 @@ export function selectNearbyMatches(
         return [];
       const result = withViewerDistance(match, center);
       const distanceMiles = result.matchCourtLocation.distanceMiles;
-      if (distanceMiles == null) return [];
+      // Allow for floating-point error at the boundary without rounding to display precision.
+      if (distanceMiles == null || distanceMiles > Constants.NEARBY_RADIUS_MILES + 1e-9) return [];
       return [result];
     })
     .sort(

@@ -1,422 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { useCallback, useEffect } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { doc, onSnapshot, type Timestamp } from 'firebase/firestore';
-import { ActivityIndicator, Button, TextInput } from 'react-native-paper';
+import { useQueryClient } from '@tanstack/react-query';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { ActivityIndicator, Button } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { RatingField } from '../../../components/RatingField';
-import { TennisRatingSlider, type TennisSystem } from '../onboarding/TennisRatingSlider';
-import { profileRatingChanges, type RatingChanges } from '../../../services/ratings';
-import SelectableChip from '../../../components/SelectableChip';
+import { SPORTS, usePlayerProfile, type UserDocument } from '../../../hooks/usePlayerProfile';
+import { SwingError } from '../../../services/errorService';
 import { MembershipCard } from '../../../components/MembershipCard';
 import { useMyMatches } from '../../../hooks/useMyMatches';
 import CourtBackground from '../../../components/CourtBackground';
-import { useToast } from '../../../components/ToastProvider';
-import { authService } from '../../../services/authService';
-import type {
-  PlayerProfile,
-  PlayerProfileUpdate,
-  PreferredGameType,
-  ProfilePlayStyle,
-  ProfileSkillLevel,
-  ProfileSport,
-} from '../../../types';
-import { userService } from '../../../services/userService';
 import { Database } from '../../../services/firebase';
 import Theme from '../../../theme';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
-import { OnboardingMatchPreferencesParams } from '../onboarding/OnboardingFlowTypes';
-import {
-  SwingBadRequestError,
-  SwingError,
-  SwingNotFoundError,
-} from '../../../services/errorService';
-
-type UserDocument = {
-  username?: string;
-  createdAt?: Timestamp;
-  onboardingPreferences?: OnboardingMatchPreferencesParams;
-  profile?: PlayerProfile;
-};
-
-type EditForm = PlayerProfileUpdate;
-
-const SKILL_LEVELS: ProfileSkillLevel[] = ['Beginner', 'Intermediate', 'Advanced'];
-const SPORTS: ProfileSport[] = ['Tennis', 'Pickleball'];
-const GAME_TYPES: PreferredGameType[] = ['Singles', 'Doubles', 'Both'];
-const PLAY_STYLES: ProfilePlayStyle[] = ['Casual', 'Competitive', 'Both'];
-const AVAILABILITY_OPTIONS = [
-  'Weekday mornings',
-  'Weekday evenings',
-  'Weekend mornings',
-  'Weekend afternoons',
-];
-
-const STATUSES = [
-  'Available to play',
-  'Looking for doubles',
-  'Open to invitations',
-  'Taking a break',
-];
-
-function normalizeSkillLevel(value?: string): ProfileSkillLevel | undefined {
-  if (value === 'Intermediate' || value === 'Advanced' || value === 'Beginner') return value;
-  if (value === 'Competitive') return 'Advanced';
-  if (value === 'Casual') return 'Beginner';
-  return undefined;
-}
-
-function getLegacySports(preferences?: OnboardingMatchPreferencesParams) {
-  const sports: Partial<Record<ProfileSport, ProfileSkillLevel>> = {};
-  if (!preferences) return sports;
-
-  const skill = normalizeSkillLevel(preferences.skillLevel);
-  if (!skill) return sports;
-  if (preferences.selectedSport === 'Tennis' || preferences.selectedSport === 'Both') {
-    sports.Tennis = skill;
-  }
-  if (preferences.selectedSport === 'Pickleball' || preferences.selectedSport === 'Both') {
-    sports.Pickleball = skill;
-  }
-  return sports;
-}
-
-function getLegacyGameType(preferences?: OnboardingMatchPreferencesParams): PreferredGameType {
-  const singles = preferences?.playStyles?.includes('Singles');
-  const doubles = preferences?.playStyles?.includes('Doubles');
-  if (singles && doubles) return 'Both';
-  if (doubles) return 'Doubles';
-  return 'Singles';
-}
-
-function getInitialForm(user: UserDocument, authDisplayName?: string | null): EditForm {
-  return {
-    displayName: user.username || authDisplayName || '',
-    location: user.profile?.location || '',
-    availabilityStatus: user.profile?.availabilityStatus || '',
-    sports: user.profile?.sports || getLegacySports(user.onboardingPreferences),
-    preferredGameType:
-      user.profile?.preferredGameType || getLegacyGameType(user.onboardingPreferences),
-    playStyle: user.profile?.playStyle || 'Casual',
-    typicalAvailability:
-      user.profile?.typicalAvailability || user.onboardingPreferences?.availability || [],
-  };
-}
-
-function ChoiceField<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: T[];
-  value?: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <View style={styles.formGroup}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={styles.chipRow}>
-        {options.map((option) => (
-          <SelectableChip
-            key={option}
-            label={option}
-            selected={value === option}
-            onPress={() => onChange(option)}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function EditProfileModal({
-  visible,
-  initialForm,
-  preferences,
-  saving,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  initialForm: EditForm;
-  preferences?: OnboardingMatchPreferencesParams;
-  saving: boolean;
-  onClose: () => void;
-  onSave: (form: EditForm, ratings: RatingChanges) => void;
-}) {
-  const [form, setForm] = useState(initialForm);
-  const selectedSports = SPORTS.filter((sport) => Boolean(form.sports?.[sport]));
-  const [saved] = useState(preferences);
-  const [tennis, setTennis] = useState<TennisSystem>(
-    saved?.ustaRating == null && saved?.utrRating != null ? 'UTR' : 'USTA',
-  );
-  const [drafts, setDrafts] = useState(() => ({
-    USTA: saved?.ustaRating?.toString() ?? '',
-    UTR: saved?.utrRating?.toString() ?? '',
-    DUPR: saved?.duprRating?.toString() ?? '',
-  }));
-  const ratings = profileRatingChanges(saved, drafts, tennis, form.sports);
-  const canSave = Boolean(
-    form.displayName.trim() &&
-    selectedSports.length &&
-    !ratings.invalidTennis &&
-    !ratings.invalidPickleball,
-  );
-
-  const toggleSport = (sport: ProfileSport) => {
-    setForm((current) => {
-      const sports = { ...current.sports };
-      if (sports[sport]) delete sports[sport];
-      else sports[sport] = 'Beginner';
-      return { ...current, sports };
-    });
-  };
-
-  const toggleAvailability = (availability: string) => {
-    setForm((current) => {
-      const currentAvailability = current.typicalAvailability || [];
-      return {
-        ...current,
-        typicalAvailability: currentAvailability.includes(availability)
-          ? currentAvailability.filter((item) => item !== availability)
-          : [...currentAvailability, availability],
-      };
-    });
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <SafeAreaView style={styles.modalSafeArea}>
-        <KeyboardAvoidingView
-          style={styles.modalSafeArea}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalHeader}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close edit profile"
-              disabled={saving}
-              onPress={onClose}
-              style={styles.iconButton}
-            >
-              <MaterialCommunityIcons name="close" size={26} color={Theme.TEXT} />
-            </Pressable>
-            <Text style={styles.modalTitle}>Edit Profile</Text>
-            <View style={styles.iconButton} />
-          </View>
-
-          <ScrollView
-            contentContainerStyle={styles.formContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <TextInput
-              mode="outlined"
-              label="Display name *"
-              value={form.displayName}
-              onChangeText={(displayName) => setForm((current) => ({ ...current, displayName }))}
-              error={!form.displayName.trim()}
-              disabled={saving}
-              maxLength={60}
-            />
-            {!form.displayName.trim() ? (
-              <Text style={styles.errorText}>Display name is required.</Text>
-            ) : null}
-
-            <TextInput
-              mode="outlined"
-              label="Home city or general area"
-              value={form.location}
-              onChangeText={(location) => setForm((current) => ({ ...current, location }))}
-              disabled={saving}
-              maxLength={80}
-            />
-
-            <Text style={styles.fieldLabel}>Sports played *</Text>
-            <View style={styles.chipRow}>
-              {SPORTS.map((sport) => (
-                <SelectableChip
-                  key={sport}
-                  label={sport}
-                  icon={sport === 'Tennis' ? 'tennis' : 'table-tennis'}
-                  selected={selectedSports.includes(sport)}
-                  onPress={() => toggleSport(sport)}
-                />
-              ))}
-            </View>
-            {!selectedSports.length ? (
-              <Text style={styles.errorText}>Select at least one sport.</Text>
-            ) : null}
-
-            {selectedSports.map((sport) => (
-              <View key={sport} style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>{sport} skill level *</Text>
-                <View style={styles.chipRow}>
-                  {SKILL_LEVELS.map((level) => (
-                    <SelectableChip
-                      key={level}
-                      label={level}
-                      selected={form.sports?.[sport] === level}
-                      onPress={() =>
-                        setForm((current) => ({
-                          ...current,
-                          sports: { ...current.sports, [sport]: level },
-                        }))
-                      }
-                    />
-                  ))}
-                </View>
-                <Text style={styles.fieldLabel}>{sport} rating (optional)</Text>
-                {sport === 'Tennis' ? (
-                  <>
-                    <TennisRatingSlider value={tennis} onChange={setTennis} />
-                    <RatingField
-                      system={tennis}
-                      value={drafts[tennis]}
-                      invalid={ratings.invalidTennis && !ratings.needsTennisValue}
-                      disabled={saving}
-                      onChangeText={(text) =>
-                        setDrafts((current) => ({ ...current, [tennis]: text }))
-                      }
-                    />
-                    {ratings.needsTennisValue && (
-                      <Text style={styles.errorText}>
-                        Enter your {tennis} rating or switch back to keep your current rating.
-                      </Text>
-                    )}
-                  </>
-                ) : (
-                  <RatingField
-                    system="DUPR"
-                    value={drafts.DUPR}
-                    invalid={ratings.invalidPickleball}
-                    disabled={saving}
-                    onChangeText={(text) => setDrafts((current) => ({ ...current, DUPR: text }))}
-                  />
-                )}
-              </View>
-            ))}
-            {selectedSports.length > 0 && (
-              <Text style={styles.small}>
-                Clear a saved rating to remove it. Changes won’t affect ratings already shared on
-                matches.
-              </Text>
-            )}
-
-            <ChoiceField
-              label="Preferred game type"
-              options={GAME_TYPES}
-              value={form.preferredGameType}
-              onChange={(preferredGameType) =>
-                setForm((current) => ({ ...current, preferredGameType }))
-              }
-            />
-            <ChoiceField
-              label="Play style"
-              options={PLAY_STYLES}
-              value={form.playStyle}
-              onChange={(playStyle) => setForm((current) => ({ ...current, playStyle }))}
-            />
-            <View style={styles.formGroup}>
-              <Text style={styles.fieldLabel}>Typical availability</Text>
-              <View style={styles.chipRow}>
-                {AVAILABILITY_OPTIONS.map((option) => (
-                  <SelectableChip
-                    key={option}
-                    label={option}
-                    selected={form.typicalAvailability?.includes(option) || false}
-                    onPress={() => toggleAvailability(option)}
-                  />
-                ))}
-              </View>
-            </View>
-            <TextInput
-              mode="outlined"
-              label="Availability status (optional)"
-              placeholder="Open to games this weekend"
-              value={form.availabilityStatus}
-              onChangeText={(availabilityStatus) =>
-                setForm((current) => ({ ...current, availabilityStatus }))
-              }
-              disabled={saving}
-              maxLength={60}
-            />
-            <View style={styles.chipRow}>
-              {STATUSES.map((status) => (
-                <SelectableChip
-                  key={status}
-                  label={status}
-                  selected={form.availabilityStatus === status}
-                  onPress={() =>
-                    setForm((current) => ({
-                      ...current,
-                      availabilityStatus: current.availabilityStatus === status ? '' : status,
-                    }))
-                  }
-                />
-              ))}
-            </View>
-            <Button
-              mode="contained"
-              icon="content-save-outline"
-              onPress={() => onSave(form, ratings.changes)}
-              disabled={!canSave || saving}
-              loading={saving}
-              buttonColor={Theme.PRIMARY}
-              style={styles.saveButton}
-              contentStyle={styles.saveButtonContent}
-            >
-              {saving ? 'Saving…' : 'Save profile'}
-            </Button>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Modal>
-  );
-}
 
 export function Profile() {
-  const { showToast } = useToast();
   const navigation = useNavigation();
   const queryClient = useQueryClient();
-  const authUser = authService.getCurrentUser();
-  const userId = authUser?.uid;
-  const profileQueryKey = useMemo(() => ['profile', userId] as const, [userId]);
-  const [editVisible, setEditVisible] = useState(false);
+  const { authUser, userId, profileQueryKey, profileQuery, initialForm } = usePlayerProfile();
   const matches = useMyMatches(userId);
   const { width, fontScale } = useWindowDimensions();
   const largeText = width / fontScale < 305;
-
-  const profileQuery = useQuery({
-    queryKey: profileQueryKey,
-    enabled: Boolean(userId),
-    queryFn: async () => {
-      if (!userId) throw new SwingBadRequestError('Please sign in to view your profile.');
-      const loadedUser = await userService.getUserById(userId);
-      if (!loadedUser) throw new SwingNotFoundError('Your profile could not be found.');
-      return loadedUser as UserDocument;
-    },
-  });
 
   useFocusEffect(
     useCallback(() => {
@@ -441,40 +47,6 @@ export function Profile() {
   }, [profileQuery.refetch, profileQueryKey, queryClient, userId]);
 
   const user = profileQuery.data;
-  const initialForm = useMemo(
-    () => getInitialForm(user || {}, authUser?.displayName),
-    [authUser?.displayName, user],
-  );
-
-  const saveMutation = useMutation({
-    mutationFn: async ({ form, ratings }: { form: EditForm; ratings: RatingChanges }) => {
-      if (!authUser?.uid) throw new SwingBadRequestError('Please sign in to save your profile.');
-
-      await userService.updateProfile(
-        authUser.uid,
-        {
-          ...form,
-          displayName: form.displayName.trim(),
-          location: form.location?.trim(),
-          availabilityStatus: form.availabilityStatus?.trim(),
-        },
-        ratings,
-      );
-      await authService.updateDisplayName(form.displayName.trim()).catch((error) => {
-        console.warn('Could not sync Firebase Auth display name', error);
-      });
-    },
-    onSuccess: async () => {
-      setEditVisible(false);
-      showToast('Profile saved', 'Your profile has been updated.');
-      await Promise.all([
-        profileQuery.refetch(),
-        queryClient.invalidateQueries({ queryKey: ['loadInitialUser', userId] }),
-      ]);
-    },
-    onError: (error) => SwingError.showAlert(error),
-  });
-
   if (!authUser || profileQuery.isError) {
     return (
       <SafeAreaView style={styles.stateContainer}>
@@ -558,25 +130,12 @@ export function Profile() {
             photo={authUser.photoURL}
             createdAt={createdAt}
           />
-          <View style={[styles.row, largeText && styles.stacked]}>
-            <View style={[!largeText && styles.flex, styles.status]}>
-              {!!status && (
-                <>
-                  <View style={[styles.dot, status === 'Taking a break' && styles.away]} />
-                  <Text style={styles.statusText}>{status}</Text>
-                </>
-              )}
+          {!!status && (
+            <View style={styles.status}>
+              <View style={[styles.dot, status === 'Taking a break' && styles.away]} />
+              <Text style={styles.statusText}>{status}</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setEditVisible(true)}
-              style={({ pressed }) => [styles.edit, pressed && styles.pressed]}
-            >
-              <MaterialCommunityIcons name="pencil-outline" size={16} color={Theme.PRIMARY} />
-              <Text style={styles.link}>Edit profile</Text>
-            </Pressable>
-          </View>
-
+          )}
           <SectionHeading label="YOUR GAME" />
           <View style={styles.panel}>
             {sports.map((sport) => (
@@ -598,7 +157,7 @@ export function Profile() {
                 </Text>
               </View>
             ))}
-            {!sports.length && <Button onPress={() => setEditVisible(true)}>Add a sport</Button>}
+            {!sports.length && <Text style={styles.small}>No sports selected</Text>}
             <View style={[styles.preferences, largeText && styles.stacked]}>
               <PreferenceItem
                 label="Preferred format"
@@ -615,17 +174,10 @@ export function Profile() {
                 }
               />
             </View>
-            {availability.length ? (
-              <PreferenceItem label="Usual availability" value={availability.join(' · ')} />
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.edit}
-                onPress={() => setEditVisible(true)}
-              >
-                <Text style={styles.link}>Set availability</Text>
-              </Pressable>
-            )}
+            <PreferenceItem
+              label="Usual availability"
+              value={availability.join(' · ') || 'Not set'}
+            />
           </View>
           <SectionHeading label="YOUR CLUB RECORD" />
           <View style={styles.panel}>
@@ -646,17 +198,6 @@ export function Profile() {
           </View>
         </ScrollView>
       </TabScrollContent>
-
-      {editVisible ? (
-        <EditProfileModal
-          visible={editVisible}
-          initialForm={initialForm}
-          preferences={ratings}
-          saving={saveMutation.isPending}
-          onClose={() => !saveMutation.isPending && setEditVisible(false)}
-          onSave={(form, changes) => saveMutation.mutate({ form, ratings: changes })}
-        />
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -719,8 +260,6 @@ const styles = StyleSheet.create({
   dot: { height: 8, width: 8, borderRadius: 4, backgroundColor: '#388157' },
   away: { backgroundColor: '#978457' },
   statusText: { fontSize: 14, color: Theme.PRIMARY, fontWeight: '600', flexShrink: 1 },
-  edit: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 6 },
-  link: { color: Theme.PRIMARY, fontSize: 14, fontWeight: '600' },
   pressed: { opacity: 0.6 },
   panel: {
     backgroundColor: '#FFFEFA',
@@ -766,24 +305,4 @@ const styles = StyleSheet.create({
   },
   stateTitle: { color: Theme.TEXT, fontSize: 20, fontWeight: '800', textAlign: 'center' },
   stateCopy: { color: Theme.SUB_TEXT_COLOR, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  modalSafeArea: { flex: 1, backgroundColor: Theme.BACKGROUND },
-  modalHeader: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.PRIMARY_BORDER,
-    backgroundColor: Theme.SURFACE,
-  },
-  modalTitle: { color: Theme.TEXT, fontSize: 18, fontWeight: '800' },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  formContent: { padding: 20, paddingBottom: 40, gap: 14 },
-  formGroup: { gap: 9 },
-  fieldLabel: { color: Theme.TEXT, fontSize: 15, fontWeight: '800' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  errorText: { color: '#B42318', fontSize: 12, lineHeight: 17 },
-  saveButton: { marginTop: 8, borderRadius: 14 },
-  saveButtonContent: { minHeight: 52 },
 });

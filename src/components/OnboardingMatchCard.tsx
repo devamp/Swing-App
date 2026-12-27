@@ -41,8 +41,8 @@ export default function OnboardingMatchCard({
       style={({ pressed }) => [styles.card, selected && styles.selected, pressed && styles.pressed]}
     >
       <View style={styles.heading}>
-        <View style={styles.number}>
-          <Text style={styles.numberText}>{number}</Text>
+        <View style={[styles.number, selected && styles.selectedNumber]}>
+          <Text style={[styles.numberText, selected && styles.selectedNumberText]}>{number}</Text>
         </View>
         <Text style={styles.sport}>
           {sport} · {match.gameType}
@@ -88,12 +88,12 @@ export default function OnboardingMatchCard({
 const styles = StyleSheet.create({
   card: {
     flexGrow: 1,
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: Theme.WARM_WHITE,
     borderColor: Theme.PRIMARY_BORDER,
     borderWidth: 1,
-    borderRadius: 19,
+    borderRadius: 20,
     overflow: 'hidden',
-    padding: 16,
+    padding: 18,
     gap: 12,
   },
   selected: { borderColor: Theme.PRIMARY },
@@ -101,19 +101,23 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   number: {
     backgroundColor: Theme.PRIMARY,
+    borderWidth: 1,
+    borderColor: Theme.PRIMARY,
     minWidth: 28,
     minHeight: 28,
     borderRadius: 100,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  selectedNumber: { backgroundColor: Theme.GOLD },
+  selectedNumberText: { color: Theme.PRIMARY },
   numberText: { color: Theme.SURFACE, fontSize: 14, fontWeight: '800' },
-  sport: { color: Theme.PRIMARY, flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  sport: { ...Theme.styles.brandEyebrow, color: Theme.PRIMARY, flexShrink: 1, letterSpacing: 1.3 },
   venueBlock: { gap: 5 },
-  venue: { color: Theme.PRIMARY, fontSize: 19, fontWeight: '800', letterSpacing: -0.5 },
+  venue: { color: Theme.PRIMARY, fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
   schedule: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 7 },
-  detail: { color: Theme.PRIMARY, flexShrink: 1, fontSize: 13, fontWeight: '500' },
+  detail: { color: Theme.PRIMARY, flexShrink: 1, fontSize: 14, fontWeight: '500' },
   footer: {
     marginTop: 'auto',
     flexDirection: 'row',
@@ -125,5 +129,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingTop: 12,
   },
-  action: { color: Theme.PRIMARY, flexShrink: 1, fontSize: 13, fontWeight: '800' },
+  action: { color: Theme.PRIMARY, flexShrink: 1, fontSize: 14, fontWeight: '800' },
 });

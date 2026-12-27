@@ -20,11 +20,13 @@ const fields = {
 export function RatingField({
   system,
   invalid,
+  warmSurface = false,
   ...input
 }: {
   system: Rating['system'];
   invalid: boolean;
   disabled?: boolean;
+  warmSurface?: boolean;
   value: string;
   onChangeText: (value: string) => void;
 }) {
@@ -40,7 +42,10 @@ export function RatingField({
         accessibilityLabel={label}
         accessibilityHint={hint}
         error={invalid}
-        style={styles.input}
+        style={warmSurface ? styles.warmInput : styles.input}
+        outlineColor={warmSurface ? Theme.PRIMARY_BORDER : undefined}
+        activeOutlineColor={warmSurface ? Theme.PRIMARY : undefined}
+        textColor={warmSurface ? Theme.EVERGREEN : undefined}
         outlineStyle={styles.outline}
       />
       <Text accessibilityLiveRegion="polite" style={[styles.hint, invalid && styles.error]}>
@@ -57,5 +62,6 @@ const styles = StyleSheet.create({
   hint: { color: Theme.SUB_TEXT_COLOR, fontSize: 14, lineHeight: 20 },
   error: { color: Theme.DANGER, fontWeight: '600' },
   input: { backgroundColor: Theme.SURFACE },
+  warmInput: { backgroundColor: Theme.WARM_WHITE },
   outline: { borderRadius: 16 },
 });

@@ -2,8 +2,14 @@ import { StyleSheet, View } from 'react-native';
 import Theme from '../theme';
 
 // Decorative court lines for page backgrounds and dark match cards.
-export default function CourtBackground({ variant = 'page' }: { variant?: 'page' | 'card' }) {
+export default function CourtBackground({
+  variant = 'page',
+}: {
+  variant?: 'page' | 'card' | 'search';
+}) {
   const isCard = variant === 'card';
+  const search = variant === 'search';
+  const line = search ? styles.searchLine : isCard && styles.cardLine;
   return (
     <View
       style={styles.background}
@@ -11,15 +17,19 @@ export default function CourtBackground({ variant = 'page' }: { variant?: 'page'
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <View style={[Theme.styles.backgroundBlobTop, isCard && styles.cardGlowTop]} />
-      <View style={[Theme.styles.backgroundBlobBottom, isCard && styles.cardGlowBottom]} />
-      <View style={[styles.court, isCard && styles.cardCourt]}>
-        <View style={[styles.courtSidelineLeft, isCard && styles.cardLine]} />
-        <View style={[styles.courtSidelineRight, isCard && styles.cardLine]} />
-        <View style={[styles.courtNet, isCard && styles.cardLine]} />
-        <View style={[styles.courtServiceLineTop, isCard && styles.cardLine]} />
-        <View style={[styles.courtServiceLineBottom, isCard && styles.cardLine]} />
-        <View style={[styles.courtCenterLine, isCard && styles.cardLine]} />
+      {!search && (
+        <>
+          <View style={[Theme.styles.backgroundBlobTop, isCard && styles.cardGlowTop]} />
+          <View style={[Theme.styles.backgroundBlobBottom, isCard && styles.cardGlowBottom]} />
+        </>
+      )}
+      <View style={[styles.court, isCard && styles.cardCourt, search && styles.searchLine]}>
+        <View style={[styles.courtSidelineLeft, line]} />
+        <View style={[styles.courtSidelineRight, line]} />
+        <View style={[styles.courtNet, line]} />
+        <View style={[styles.courtServiceLineTop, line]} />
+        <View style={[styles.courtServiceLineBottom, line]} />
+        <View style={[styles.courtCenterLine, line]} />
       </View>
     </View>
   );
@@ -47,6 +57,7 @@ const styles = StyleSheet.create({
     opacity: 0.14,
     transform: [{ rotate: '24deg' }],
   },
+  searchLine: { borderColor: Theme.GOLD },
   cardLine: { borderColor: '#FFFFFF' },
   cardGlowTop: { backgroundColor: '#7DE4CE', opacity: 0.14 },
   cardGlowBottom: { backgroundColor: '#DFF599', opacity: 0.1 },

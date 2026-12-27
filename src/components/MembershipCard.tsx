@@ -10,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import Theme from '../theme';
 import type { ProfileSport } from '../types';
 import { getPlayerInitials } from '../utils';
 
@@ -163,8 +164,7 @@ function faceStyle(turn: Animated.Value, back: boolean) {
   };
 }
 
-const gold = '#D6BC87';
-const ivory = '#F8F6EF';
+const { GOLD: gold, IVORY: ivory } = Theme;
 const styles = StyleSheet.create({
   card: {
     backfaceVisibility: 'hidden',
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#D6BC8780',
+    borderColor: `${gold}80`,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -196,18 +196,18 @@ const styles = StyleSheet.create({
     right: -105,
     top: -78,
     transform: [{ rotate: '26deg' }],
-    borderColor: '#D6BC8726',
+    borderColor: `${gold}26`,
     borderWidth: 1,
     paddingHorizontal: 24,
   },
-  serviceBox: { flex: 1, borderColor: '#D6BC8726', borderLeftWidth: 1, borderRightWidth: 1 },
+  serviceBox: { flex: 1, borderColor: `${gold}26`, borderLeftWidth: 1, borderRightWidth: 1 },
   centerLine: {
     position: 'absolute',
     left: 24,
     right: 24,
     top: '25%',
     height: '50%',
-    borderColor: '#D6BC8726',
+    borderColor: `${gold}26`,
     borderTopWidth: 1,
     borderBottomWidth: 1,
   },
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     borderTopWidth: 1,
-    borderTopColor: '#D6BC8759',
+    borderTopColor: `${gold}59`,
     paddingTop: 16,
   },
   field: { flexGrow: 1, flexShrink: 1, gap: 6 },

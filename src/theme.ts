@@ -2,6 +2,10 @@ import { StyleSheet } from 'react-native';
 import { MD3LightTheme } from 'react-native-paper';
 
 const COLORS = {
+  EVERGREEN: '#032A23',
+  GOLD: '#D6BC87',
+  IVORY: '#F8F6EF',
+  WARM_WHITE: '#FFFEFA',
   PRIMARY: '#163D38',
   PRIMARY_LIGHT: '#EBF1EF',
   PRIMARY_BORDER: '#DCE5E1',
@@ -47,6 +51,34 @@ const paperTheme = {
 };
 
 const styles = StyleSheet.create({
+  brandBackButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.WARM_WHITE,
+    borderWidth: 1,
+    borderColor: COLORS.PRIMARY_BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  brandTitle: {
+    color: COLORS.PRIMARY,
+    fontSize: 28,
+    lineHeight: 38,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+
+  brandEyebrow: {
+    color: COLORS.GOLD,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+  },
+
   centeredContainer: {
     flex: 1,
     justifyContent: 'center',

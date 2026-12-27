@@ -41,10 +41,13 @@ import Constants from '../../../constants';
 import { usesNativeTabs } from '../../nativeTabs';
 import { TabScrollContent } from '../../TabScrollContent';
 
-type FindMatchesProps = StaticScreenProps<{ browse?: 'explore' | 'join' } | undefined>;
+type FindMatchesProps = StaticScreenProps<
+  { browse?: 'explore' | 'join'; origin?: Place } | undefined
+>;
 
 export function FindMatches({ route }: FindMatchesProps) {
   const browse = route.params?.browse;
+  const origin = route.params?.origin;
   const navigation = useNavigation();
   const colors = usePlayMapColors();
   const { reduceMotion } = useMapAccessibility();
@@ -76,14 +79,24 @@ export function FindMatches({ route }: FindMatchesProps) {
   useLayoutEffect(() => {
     if (!browse) return;
     const openOnly = browse === 'join';
-    setFilters((current) => ({ ...current, openOnly }));
+    // A previous map search shouldn't hide games from the Home preview.
+    if (openOnly && origin) {
+      userMoved.current = true;
+      camera.current = initialMapArea(origin);
+      setCenter(origin);
+      setArea(camera.current);
+      setPendingArea(null);
+      setFilters({ ...DEFAULT_FILTERS, openOnly });
+    } else {
+      setFilters((current) => ({ ...current, openOnly }));
+    }
     setView(initialView);
     setSelected(null);
     setGroup([]);
     list.current?.scrollToOffset({ offset: 0, animated: false });
     // Consume the dashboard shortcut so returning to the tab keeps manual changes.
-    navigation.dispatch(CommonActions.setParams({ browse: undefined }));
-  }, [browse, initialView, navigation]);
+    navigation.dispatch(CommonActions.setParams({ browse: undefined, origin: undefined }));
+  }, [browse, origin, initialView, navigation]);
   useEffect(() => {
     mounted.current = true;
     return () => {

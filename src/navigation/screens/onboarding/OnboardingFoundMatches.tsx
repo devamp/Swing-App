@@ -11,9 +11,10 @@ import {
   Pressable,
 } from 'react-native';
 import Theme from '../../../theme';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
 import { StackActions, useNavigation, useRoute } from '@react-navigation/native';
+import BrandButton from '../../../components/BrandButton';
 import PlayerSearchLoader from '../../../components/PlayerSearchLoader';
 import type { OnboardingMatchPreferencesParams } from './OnboardingFlowTypes';
 import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
@@ -30,13 +31,10 @@ import { matchService } from '../../../services';
 import type { DBMatch } from '../../../services/matchService/types';
 import { getSavedSearchCenter } from '../../../services/matchService/nearbyMatches';
 
-export type OnboardingMatchedPlayersParams = OnboardingMatchPreferencesParams & {
-  skipSearchDelay?: boolean;
-};
+export type OnboardingMatchedPlayersParams = OnboardingMatchPreferencesParams;
 
 type OnboardingMatchedPlayersProps = StaticScreenProps<OnboardingMatchedPlayersParams>;
 
-const MINIMUM_SEARCH_DURATION_MS = 3000;
 const GUTTER = 20;
 const CARD_GAP = 12;
 const PIN_SIZE = 42;
@@ -57,20 +55,14 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   const { key: routeKey } = useRoute();
   const sport = route.params.selectedSport;
   const searchArea = route.params.searchCriteria;
-  const skipSearchDelay = route.params.skipSearchDelay ?? false;
+  const params = route.params;
   const navigation = useNavigation();
-  const [hasMinimumSearchTimeElapsed, setHasMinimumSearchTimeElapsed] = useState(skipSearchDelay);
   const { width, height } = useWindowDimensions();
   const { reduceMotion } = useMapAccessibility();
   const [carouselWidth, setCarouselWidth] = useState(width);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const cardsRef = useRef<ScrollView>(null);
   const mapRef = useRef<MapView>(null);
-  const params = useMemo(() => {
-    const { skipSearchDelay: _skipSearchDelay, ...preferences } = route.params;
-    return preferences;
-  }, [route.params]);
-
   const {
     data: matches = [],
     isPending,
@@ -95,25 +87,13 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   });
 
   useEffect(() => {
-    setHasMinimumSearchTimeElapsed(skipSearchDelay);
-    if (skipSearchDelay) return;
-
-    const timeout = setTimeout(
-      () => setHasMinimumSearchTimeElapsed(true),
-      MINIMUM_SEARCH_DURATION_MS,
-    );
-    return () => clearTimeout(timeout);
-  }, [skipSearchDelay]);
-
-  useEffect(() => {
-    if (hasMinimumSearchTimeElapsed && isSuccess && !matches.length) {
+    if (isSuccess && !matches.length) {
       navigation.dispatch(StackActions.replace('OnboardingMatchNotFound', params));
     }
-  }, [hasMinimumSearchTimeElapsed, isSuccess, matches.length, navigation, params]);
+  }, [isSuccess, matches.length, navigation, params]);
 
   // Keep the loader visible while an empty result transitions to the no-matches screen.
-  const showLoader =
-    !hasMinimumSearchTimeElapsed || isPending || isFetching || (isSuccess && !matches.length);
+  const showLoader = isPending || isFetching || (isSuccess && !matches.length);
 
   const visibleMatches = getVisibleMatches(matches);
   const mapCenter = getSavedSearchCenter(searchArea) ?? { latitude: 0, longitude: 0 };
@@ -156,22 +136,22 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
   }, [selectedIndex, stride, reduceMotion]);
 
   return (
-    <SafeAreaView style={Theme.styles.appContainer} edges={showLoader ? [] : undefined}>
+    <SafeAreaView
+      style={[
+        Theme.styles.appContainer,
+        { backgroundColor: showLoader ? Theme.EVERGREEN : Theme.IVORY },
+      ]}
+      edges={showLoader ? [] : undefined}
+    >
       {showLoader ? (
         <View style={styles.loadingContainer}>
-          <PlayerSearchLoader />
+          <PlayerSearchLoader reduceMotion={reduceMotion} />
         </View>
       ) : isError ? (
         <View style={styles.searchError}>
           <Text style={styles.sectionTitle}>Couldn’t load matches</Text>
           <Text style={styles.loadingText}>Please try your search again.</Text>
-          <Pressable
-            onPress={() => void refetch()}
-            accessibilityRole="button"
-            style={Theme.styles.rowButton}
-          >
-            <Text style={styles.filterText}>Try again</Text>
-          </Pressable>
+          <BrandButton label="Try again" onPress={() => void refetch()} />
           <Pressable onPress={() => navigation.goBack()} accessibilityRole="button">
             <Text style={styles.filterText}>Back to preferences</Text>
           </Pressable>
@@ -189,21 +169,21 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
                 accessibilityRole="button"
                 accessibilityLabel="Go back"
                 hitSlop={10}
-                style={[Theme.styles.backButton, styles.backButton]}
+                style={Theme.styles.brandBackButton}
               >
-                <MaterialCommunityIcons name="arrow-left" size={24} color={Theme.PRIMARY} />
+                <MaterialCommunityIcons name="arrow-left" size={22} color={Theme.PRIMARY} />
               </Pressable>
               <View style={styles.resultBadge}>
-                <View style={styles.statusDot} />
                 <Text style={styles.resultBadgeText}>
-                  {visibleMatches.length} {hasMultiple ? 'matches' : 'match'} found
+                  {matches.length > visibleMatches.length
+                    ? `Showing ${visibleMatches.length} of ${matches.length}`
+                    : `${visibleMatches.length} ${hasMultiple ? 'matches' : 'match'} found`}
                 </Text>
               </View>
             </View>
-            <Text style={styles.screenTitle} accessibilityRole="header">
-              Matches near {searchArea.type === 'Current' ? 'you' : searchArea.label}
+            <Text style={Theme.styles.brandTitle} accessibilityRole="header">
+              Matches near {searchArea.type === 'Current' ? 'you' : searchArea.label}.
             </Text>
-            <Text style={styles.screenSubtitle}>Tap a pin or card to preview a match.</Text>
           </View>
 
           <View
@@ -276,7 +256,7 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
           </View>
 
           <View style={styles.listHeader}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">
+            <Text style={styles.listTitle} accessibilityRole="header">
               Available matches
             </Text>
             {hasMultiple && (
@@ -290,12 +270,6 @@ export function OnboardingMatchedPlayers({ route }: OnboardingMatchedPlayersProp
               </View>
             )}
           </View>
-
-          <Text style={styles.listHint}>
-            {selectedIndex === null
-              ? 'Tap a card once to select it, then again for details.'
-              : 'Tap the highlighted card to view details.'}
-          </Text>
 
           <ScrollView
             ref={cardsRef}
@@ -351,7 +325,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     gap: 12,
   },
-  backButton: { marginBottom: 0 },
   resultBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -360,23 +333,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#E0F2E5',
+    backgroundColor: Theme.PRIMARY_LIGHT,
   },
-  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#218150' },
   resultBadgeText: { fontSize: 12, fontWeight: '700', color: Theme.PRIMARY, flexShrink: 1 },
-  screenTitle: {
-    color: Theme.PRIMARY,
-    fontSize: 24,
-    lineHeight: 34,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-  },
-  screenSubtitle: {
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 5,
-  },
   filterText: { color: Theme.PRIMARY, fontSize: 14, fontWeight: '700' },
   mapContainer: {
     marginHorizontal: GUTTER,
@@ -395,7 +354,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: Theme.WARM_WHITE,
     borderColor: Theme.PRIMARY_BORDER,
     borderWidth: 1,
   },
@@ -415,13 +374,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     flexShrink: 1,
   },
-  listHint: {
-    marginHorizontal: GUTTER,
-    marginBottom: 5,
-    color: Theme.SUB_TEXT_COLOR,
-    fontSize: 13,
-    lineHeight: 18,
-  },
+  listTitle: { ...Theme.styles.brandEyebrow, color: Theme.PRIMARY, flexShrink: 1 },
   pagination: { flexDirection: 'row', gap: 5 },
   pageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#B7CAC3' },
   activePage: { width: 20, backgroundColor: Theme.PRIMARY },
@@ -440,7 +393,7 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 4,
   },
-  selectedMarker: { borderColor: Theme.PRIMARY, backgroundColor: '#DFF599' },
+  selectedMarker: { borderColor: Theme.PRIMARY, backgroundColor: Theme.GOLD },
   markerText: { color: Theme.SURFACE, fontSize: 17, fontWeight: '800' },
   selectedMarkerText: { color: Theme.PRIMARY },
   cards: { paddingLeft: GUTTER, paddingTop: 8, paddingBottom: 16, gap: CARD_GAP },

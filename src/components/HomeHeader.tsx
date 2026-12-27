@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@react-native-vector-icons/material-design-i
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { HomeHeroId } from '../hooks/useHomeHero';
 import Theme from '../theme';
+import BrandButton from './BrandButton';
 import { getPlayerInitials } from '../utils';
 
 const heroes = {
@@ -12,8 +13,8 @@ const heroes = {
     subtitle: 'A little competition.\nA lot of connection.',
     button: 'Find your next match',
     label: 'Find your next match on the Play Map',
-    background: Theme.PRIMARY,
-    highlight: '#DDF49B',
+    background: Theme.EVERGREEN,
+    highlight: Theme.GOLD,
     image: null,
   },
   explore: {
@@ -128,7 +129,7 @@ export default function HomeHeader({
                   <View style={styles.net} />
                 </View>
                 <View style={styles.ball}>
-                  <MaterialCommunityIcons name="tennis-ball" size={30} color="#DDF49B" />
+                  <MaterialCommunityIcons name="tennis-ball" size={30} color={hero.highlight} />
                 </View>
               </>
             )}
@@ -141,23 +142,16 @@ export default function HomeHeader({
             <Text style={{ color: hero.highlight }}>{hero.accent}</Text>
           </Text>
           <Text style={styles.subtitle}>{hero.subtitle}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={hero.label}
+          <BrandButton
+            inverse
+            compact
+            label={hero.button}
+            accessibilityHint={hero.label}
             onPress={onPress}
-            style={({ pressed }) => [
-              styles.findMatchButton,
-              { backgroundColor: hero.highlight },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={[styles.findMatchLabel, { color: hero.background }]}>{hero.button}</Text>
-            <MaterialCommunityIcons name="arrow-top-right" size={20} color={hero.background} />
-          </Pressable>
+            style={styles.findMatchButton}
+          />
         </View>
-      ) : (
-        <View style={styles.hero} />
-      )}
+      ) : null}
     </View>
   );
 }
@@ -195,30 +189,13 @@ const styles = StyleSheet.create({
     lineHeight: 41,
     fontWeight: '800',
     letterSpacing: -1.6,
-    color: '#FFFFFF',
+    color: Theme.IVORY,
   },
   illustration: { position: 'absolute', right: 0, top: '3%', width: '42%', height: '88%' },
   compactArt: { width: '38%' },
   muted: { opacity: 0.13 },
   subtitle: { marginTop: 12, fontSize: 14, lineHeight: 20, color: '#FFFFFFD9' },
-  findMatchButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 14,
-    maxWidth: '100%',
-    minHeight: 46,
-    marginTop: 20,
-    paddingHorizontal: 17,
-    paddingVertical: 12,
-    borderRadius: 23,
-  },
-  findMatchLabel: {
-    flexShrink: 1,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-  },
+  findMatchButton: { alignSelf: 'flex-start', marginTop: 20 },
   artwork: { ...StyleSheet.absoluteFill, pointerEvents: 'none' },
   court: {
     position: 'absolute',

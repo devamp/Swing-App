@@ -7,10 +7,11 @@ export type TennisSystem = (typeof systems)[number];
 
 type Props = {
   value: TennisSystem;
+  warmSurface?: boolean;
   onChange: (system: TennisSystem) => void;
 };
 
-export function TennisRatingSlider({ value, onChange }: Props) {
+export function TennisRatingSlider({ value, onChange, warmSurface = false }: Props) {
   const position = useRef(new Animated.Value(value === 'USTA' ? 0 : 1)).current;
   const halfWidth = useRef(0);
   const selected = value === 'USTA' ? 0 : 1;
@@ -38,7 +39,7 @@ export function TennisRatingSlider({ value, onChange }: Props) {
   }, [onChange, position, selected, slideTo]);
 
   return (
-    <View style={styles.track}>
+    <View style={[styles.track, warmSurface && styles.warmTrack]}>
       <View
         style={styles.row}
         onLayout={({ nativeEvent }) => {
@@ -50,6 +51,7 @@ export function TennisRatingSlider({ value, onChange }: Props) {
           pointerEvents="none"
           style={[
             styles.thumb,
+            warmSurface && styles.pill,
             {
               left: position.interpolate({
                 inputRange: [0, 1],
@@ -78,6 +80,13 @@ export function TennisRatingSlider({ value, onChange }: Props) {
 
 const styles = StyleSheet.create({
   track: { backgroundColor: Theme.PRIMARY_BORDER, borderRadius: 16, padding: 4 },
+  warmTrack: {
+    backgroundColor: Theme.WARM_WHITE,
+    borderWidth: 1,
+    borderColor: Theme.PRIMARY_BORDER,
+    borderRadius: 28,
+  },
+  pill: { borderRadius: 24 },
   row: { flexDirection: 'row' },
   thumb: {
     position: 'absolute',

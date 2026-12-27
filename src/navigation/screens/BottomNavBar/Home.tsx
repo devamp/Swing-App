@@ -20,6 +20,8 @@ import { ActivityIndicator, Button } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { UpcomingMatchCard } from '../../../components/MatchCards';
 import NearbyMatchCard from '../../../components/NearbyMatchCard';
+import Constants from '../../../constants';
+import NearbyMatchesEmpty from '../../../components/NearbyMatchesEmpty';
 import HomeHeader from '../../../components/HomeHeader';
 import { matchService } from '../../../services';
 import { authService } from '../../../services/authService';
@@ -53,52 +55,17 @@ function DashboardSection({
   );
 }
 
-function NoUpcomingMatch({
-  onFindMatch,
-  onCreateMatch,
-}: {
-  onFindMatch: () => void;
-  onCreateMatch: () => void;
-}) {
-  const { fontScale, width } = useWindowDimensions();
+function SectionLink({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <View style={styles.emptyMatchCard}>
-      <View style={styles.emptyMatchIcon}>
-        <MaterialCommunityIcons name="calendar-blank-outline" size={27} color={Theme.PRIMARY} />
-      </View>
-      <Text style={styles.emptyMatchTitle}>Ready to play?</Text>
-      <Text style={styles.emptyMatchMessage}>Find a match nearby or create your own.</Text>
-      <View
-        style={[
-          styles.emptyMatchActions,
-          (fontScale > 1.3 || width < 360) && styles.stackedActions,
-        ]}
-      >
-        <Button
-          compact
-          mode="outlined"
-          icon="map-search-outline"
-          onPress={onFindMatch}
-          textColor={Theme.PRIMARY}
-          contentStyle={styles.actionContent}
-          style={styles.emptyOutlinedButton}
-        >
-          Find a match
-        </Button>
-        <Button
-          compact
-          mode="contained"
-          icon="plus"
-          onPress={onCreateMatch}
-          buttonColor={Theme.PRIMARY}
-          textColor={Theme.SURFACE}
-          contentStyle={styles.actionContent}
-          style={styles.emptyContainedButton}
-        >
-          Create Match
-        </Button>
-      </View>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}
+    >
+      <Text style={styles.inlineActionText}>{label}</Text>
+      <MaterialCommunityIcons name="arrow-right" size={15} color={Theme.PRIMARY} />
+    </Pressable>
   );
 }
 
@@ -113,7 +80,6 @@ export function Home() {
   const [permissionBlocked, setPermissionBlocked] = useState(false);
   const authUser = authService.getCurrentUser();
   const currentUserId = authUser?.uid;
-  const heroId = useHomeHero(currentUserId);
 
   const { data: user, isLoading: isUserLoading } = useQuery({
     queryKey: ['loadInitialUser', currentUserId],
@@ -127,7 +93,8 @@ export function Home() {
     isError: centerError,
     refetch: retryCenter,
   } = useSearchCenter(currentUserId);
-  const center = locationOverride ?? savedCenter;
+  const center = savedCenter ?? locationOverride;
+  const areaLabel = savedCenter?.label === 'Current location' ? 'Saved location' : center?.label;
   const isDiscoveryEnabled = Boolean(currentUserId && center);
   const {
     data: discoverableMatches = [],
@@ -198,6 +165,16 @@ export function Home() {
     enabled: Boolean(currentUserId),
   });
 
+  const noUpcoming = upcomingMatch === null && !isUpcomingMatchError;
+  const noNearby =
+    isDiscoveryEnabled &&
+    !areNearbyMatchesLoading &&
+    !areNearbyMatchesError &&
+    !nearbyMatches.length;
+  // The empty discovery card already invites players to create a game.
+  const rotatingHero = useHomeHero(noUpcoming && !noNearby ? currentUserId : undefined);
+  const heroId = noUpcoming && noNearby ? 'explore' : rotatingHero;
+  const openMyMatches = () => navigation.navigate('MyMatches');
   const userName = (user as User | null)?.username || authUser?.displayName || 'Player';
 
   const openMatchDetails = (matchId: string) => {
@@ -206,7 +183,16 @@ export function Home() {
   const openPlayMap = () =>
     navigation.navigate('Home', { screen: 'FindMatches', params: { browse: 'explore' } });
   const openJoinableMatches = () =>
-    navigation.navigate('Home', { screen: 'FindMatches', params: { browse: 'join' } });
+    navigation.navigate('Home', {
+      screen: 'FindMatches',
+      params: {
+        browse: 'join',
+        origin:
+          center && areaLabel
+            ? { latitude: center.latitude, longitude: center.longitude, label: areaLabel }
+            : undefined,
+      },
+    });
   const openCreateMatch = () => navigation.navigate('CreateMatch');
 
   return (
@@ -230,35 +216,38 @@ export function Home() {
               onJoinMatch={openJoinableMatches}
             />
 
-            <DashboardSection title="UPCOMING MATCH">
-              {isUpcomingMatchLoading ? (
-                <View style={styles.sectionLoader}>
-                  <ActivityIndicator color={Theme.PRIMARY} />
-                </View>
-              ) : isUpcomingMatchError ? (
-                <View style={styles.loadError}>
-                  <Text style={styles.loadErrorText}>Couldn’t load your upcoming match.</Text>
-                  <Button compact mode="text" onPress={() => refetchUpcomingMatch()}>
-                    Try again
-                  </Button>
-                </View>
-              ) : upcomingMatch ? (
-                <UpcomingMatchCard
-                  dashboard
-                  match={upcomingMatch}
-                  onPress={() => openMatchDetails(upcomingMatch.id)}
-                />
-              ) : (
-                <NoUpcomingMatch onFindMatch={openPlayMap} onCreateMatch={openCreateMatch} />
-              )}
-            </DashboardSection>
+            {(isUpcomingMatchLoading || isUpcomingMatchError || upcomingMatch) && (
+              <DashboardSection
+                title="YOUR NEXT MATCH"
+                headerAction={<SectionLink label="My matches" onPress={openMyMatches} />}
+              >
+                {isUpcomingMatchLoading ? (
+                  <View style={styles.sectionLoader}>
+                    <ActivityIndicator color={Theme.PRIMARY} />
+                  </View>
+                ) : isUpcomingMatchError ? (
+                  <View style={styles.loadError}>
+                    <Text style={styles.loadErrorText}>Couldn’t load your upcoming match.</Text>
+                    <Button compact mode="text" onPress={() => refetchUpcomingMatch()}>
+                      Try again
+                    </Button>
+                  </View>
+                ) : upcomingMatch ? (
+                  <UpcomingMatchCard
+                    dashboard
+                    match={upcomingMatch}
+                    onPress={() => openMatchDetails(upcomingMatch.id)}
+                  />
+                ) : null}
+              </DashboardSection>
+            )}
 
             <DashboardSection title="QUICK ACTIONS">
               <View style={[styles.quickActionsMenu, stacked && styles.stackedActions]}>
                 {(
                   [
                     ['Create Match', 'plus', openCreateMatch],
-                    ['My Matches', 'calendar-outline', () => navigation.navigate('MyMatches')],
+                    ['My Matches', 'calendar-outline', openMyMatches],
                     ['Explore Map', 'map-search-outline', openPlayMap],
                   ] as const
                 ).map(([label, icon, onPress]) => (
@@ -282,22 +271,25 @@ export function Home() {
             </DashboardSection>
 
             <DashboardSection
-              title="NEARBY MATCHES"
+              title="MATCHES NEAR YOU"
               headerAction={
                 nearbyMatches.length > 0 && !areNearbyMatchesError ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Open match discovery"
-                    hitSlop={8}
-                    onPress={openPlayMap}
-                    style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.inlineActionText}>See all</Text>
-                    <MaterialCommunityIcons name="arrow-right" size={15} color={Theme.PRIMARY} />
-                  </Pressable>
+                  <SectionLink label="See all" onPress={openJoinableMatches} />
                 ) : undefined
               }
             >
+              {areaLabel && (
+                <View style={styles.areaRow}>
+                  <MaterialCommunityIcons
+                    name="map-marker-outline"
+                    size={17}
+                    color={Theme.PRIMARY}
+                  />
+                  <Text style={styles.searchArea}>
+                    {areaLabel} · Within {Constants.NEARBY_RADIUS_MILES} miles
+                  </Text>
+                </View>
+              )}
               {centerError && !center ? (
                 <View style={styles.nearbyEmptyState}>
                   <Text style={styles.loadErrorText}>Couldn’t load your search area.</Text>
@@ -341,22 +333,7 @@ export function Home() {
                   ))}
                 </View>
               ) : (
-                <View style={styles.emptyMatchCard}>
-                  <View style={styles.emptyMatchIcon}>
-                    <MaterialCommunityIcons
-                      name="map-search-outline"
-                      size={27}
-                      color={Theme.PRIMARY}
-                      accessible={false}
-                    />
-                  </View>
-                  <Text accessibilityRole="header" style={styles.emptyMatchTitle}>
-                    No matches nearby yet
-                  </Text>
-                  <Text style={styles.emptyMatchMessage}>
-                    Couldn't find any open matches nearby. Create a match to get a game started.
-                  </Text>
-                </View>
+                <NearbyMatchesEmpty onCreateMatch={openCreateMatch} onExploreMap={openPlayMap} />
               )}
             </DashboardSection>
           </ScrollView>
@@ -367,7 +344,7 @@ export function Home() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F8F6EF' },
+  safeArea: { flex: 1, backgroundColor: Theme.IVORY },
   scrollView: { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 26 },
   section: { gap: 12 },
@@ -378,7 +355,7 @@ const styles = StyleSheet.create({
     gap: 12,
     flexWrap: 'wrap',
   },
-  sectionTitle: { color: '#607570', fontSize: 10, fontWeight: '700', letterSpacing: 1.8 },
+  sectionTitle: { ...Theme.styles.brandEyebrow, color: '#536B64', letterSpacing: 1.6 },
   pressed: {
     opacity: 0.7,
   },
@@ -404,15 +381,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#E4E3D8',
-    backgroundColor: '#FFFEFA',
-  },
-  emptyMatchIcon: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 24,
-    backgroundColor: Theme.PRIMARY_LIGHT,
+    backgroundColor: Theme.WARM_WHITE,
   },
   emptyMatchTitle: {
     marginTop: 10,
@@ -430,29 +399,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 10,
   },
-  emptyMatchActions: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
-  actionContent: { minHeight: 44 },
-  emptyOutlinedButton: {
-    flex: 1,
-    borderColor: '#AABDB3',
-    borderRadius: 24,
-  },
-  emptyContainedButton: {
-    flex: 1,
-    borderRadius: 24,
-  },
   quickActionsMenu: {
     flexDirection: 'row',
     borderWidth: 1,
     borderColor: '#E4E3D8',
     borderRadius: 20,
-    backgroundColor: '#FFFEFA',
+    backgroundColor: Theme.WARM_WHITE,
     paddingVertical: 8,
     paddingHorizontal: 6,
   },
@@ -479,7 +431,8 @@ const styles = StyleSheet.create({
     color: Theme.PRIMARY,
     textAlign: 'center',
   },
-  searchArea: { fontSize: 13, color: '#5A6D65' },
+  areaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: -4 },
+  searchArea: { flexShrink: 1, fontSize: 14, color: '#5A6D65' },
   inlineAction: {
     minHeight: 28,
     minWidth: 44,

@@ -12,6 +12,7 @@ import {
   MatchDetail,
   MyMatches,
   Settings,
+  EditProfile,
 } from './screens';
 import { Onboarding } from './screens/onboarding/Onboarding';
 import { SignUp } from './screens/SignUp';
@@ -187,6 +188,10 @@ const RootStack = createNativeStackNavigator({
       options: {
         headerShown: false,
       },
+    },
+    EditProfile: {
+      screen: EditProfile,
+      options: { headerShown: false },
     },
     Settings: {
       screen: Settings,

@@ -7,6 +7,7 @@ import { useMutation } from '@tanstack/react-query';
 import DeleteAccountConfirmation from '../../components/DeleteAccountConfirmation';
 import { AppAlert } from '../../services/alertService';
 import { authService } from '../../services/authService';
+import { SettingsHeader } from '../../components/SettingsHeader';
 import { SwingError } from '../../services/errorService';
 import Theme from '../../theme';
 
@@ -47,23 +48,15 @@ export function Settings() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to profile"
-          onPress={() =>
-            navigation.canGoBack()
-              ? navigation.goBack()
-              : navigation.navigate('Home', { screen: 'Profile' })
-          }
-          style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-        >
-          <MaterialCommunityIcons name="arrow-left" size={22} color={green} />
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>
-          Settings
-        </Text>
-      </View>
+      <SettingsHeader
+        title="Settings"
+        backLabel="Back to profile"
+        onBack={() =>
+          navigation.canGoBack()
+            ? navigation.goBack()
+            : navigation.navigate('Home', { screen: 'Profile' })
+        }
+      />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.label}>
           YOUR ACCOUNT
@@ -83,6 +76,17 @@ export function Settings() {
               <View style={styles.divider} />
             </>
           )}
+          <Pressable
+            accessibilityRole="button"
+            disabled={logout.isPending}
+            onPress={() => navigation.navigate('EditProfile')}
+            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+          >
+            <MaterialCommunityIcons name="pencil-outline" size={22} color={green} />
+            <Text style={styles.action}>Edit profile</Text>
+            <MaterialCommunityIcons name="chevron-right" size={22} color={green} />
+          </Pressable>
+          <View style={styles.divider} />
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: logout.isPending, busy: logout.isPending }}
@@ -127,30 +131,7 @@ export function Settings() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F8F6EF' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
   content: { paddingHorizontal: 20, paddingBottom: 32 },
-  back: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#E4EDDC',
-  },
-  title: {
-    fontWeight: '700',
-    fontSize: 25,
-    letterSpacing: -0.8,
-    color: green,
-    flex: 1,
-  },
   label: {
     color: '#607570',
     fontSize: 10,

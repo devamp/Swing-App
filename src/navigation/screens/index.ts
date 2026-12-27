@@ -9,3 +9,4 @@ export { CreateMatch } from './CreateMatch';
 export { MatchDetail } from './MatchDetail';
 export { MyMatches } from './MyMatches';
 export { Settings } from './Settings';
+export { EditProfile } from './EditProfile';

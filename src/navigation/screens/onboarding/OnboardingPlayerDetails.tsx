@@ -1,3 +1,4 @@
+import BrandButton from '../../../components/BrandButton';
 import type { StaticScreenProps } from '@react-navigation/core';
 import { useNavigation } from '@react-navigation/native';
 import MaterialCommunityIcons from '@react-native-vector-icons/material-design-icons/static';
@@ -44,9 +45,9 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
                 accessibilityRole="button"
                 accessibilityLabel="Go back"
                 hitSlop={10}
-                style={[Theme.styles.backButton, styles.backButton]}
+                style={Theme.styles.brandBackButton}
               >
-                <MaterialCommunityIcons name="arrow-left" size={23} color={Theme.PRIMARY} />
+                <MaterialCommunityIcons name="arrow-left" size={22} color={Theme.PRIMARY} />
               </Pressable>
               <View style={styles.sportBadge}>
                 <MaterialCommunityIcons
@@ -57,7 +58,7 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
                 <Text style={styles.sportText}>{sport}</Text>
               </View>
             </View>
-            <Text style={styles.title} accessibilityRole="header">
+            <Text style={Theme.styles.brandTitle} accessibilityRole="header">
               {locationName || 'Match details'}
             </Text>
             {matchName ? <Text style={styles.matchName}>{matchName}</Text> : null}
@@ -97,15 +98,13 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
             {playersNeeded} {playersNeeded === 1 ? 'spot' : 'spots'} open
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
+        <BrandButton
+          compact
+          inverse
+          label="I'm interested"
           accessibilityHint="Opens the Swing profile invitation"
           onPress={() => setIsDialogVisible(true)}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-        >
-          <Text style={styles.actionLabel}>I'm interested</Text>
-          <MaterialCommunityIcons name="arrow-right" size={19} color={Theme.PRIMARY} />
-        </Pressable>
+        />
       </SafeAreaView>
 
       <OnboardingProfileDialog
@@ -119,7 +118,7 @@ export function OnboardingPlayerDetails({ route }: OnboardingPlayerDetailsProps)
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: Theme.BACKGROUND },
+  safeArea: { flex: 1, backgroundColor: Theme.IVORY },
   scrollContent: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 20, gap: 16 },
   topRow: {
     flexDirection: 'row',
@@ -128,7 +127,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 12,
   },
-  backButton: { marginBottom: 0 },
+
   sportBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -137,16 +136,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 20,
-    backgroundColor: '#E0F2E5',
+    backgroundColor: Theme.PRIMARY_LIGHT,
   },
   sportText: { color: Theme.PRIMARY, fontSize: 12, fontWeight: '700', flexShrink: 1 },
-  title: {
-    color: Theme.PRIMARY,
-    fontSize: 25,
-    lineHeight: 30,
-    letterSpacing: -0.6,
-    fontWeight: '800',
-  },
   matchName: {
     color: Theme.SUB_TEXT_COLOR,
     fontSize: 14,
@@ -164,7 +156,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: Theme.PRIMARY_BORDER,
-    backgroundColor: Theme.SURFACE,
+    backgroundColor: Theme.WARM_WHITE,
   },
   scheduleText: { color: Theme.PRIMARY, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   stickyFooter: {
@@ -180,24 +172,4 @@ const styles = StyleSheet.create({
   footerCopy: { gap: 3, maxWidth: '100%' },
   footerTitle: { color: Theme.SURFACE, fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
   footerSubtitle: { color: Theme.ON_PRIMARY_MUTED, fontSize: 13 },
-  action: {
-    maxWidth: '100%',
-    minHeight: 48,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    backgroundColor: '#DFF599',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-  },
-  actionLabel: {
-    flexShrink: 1,
-    color: Theme.PRIMARY,
-    fontWeight: '800',
-    fontSize: 15,
-    textAlign: 'center',
-  },
-  pressed: { opacity: 0.78 },
 });
