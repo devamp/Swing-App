@@ -10,20 +10,55 @@ const compiled = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
 
-function setup(reverseGeocodeAsync) {
+function loadService(location) {
   const exports = {};
   runInNewContext(compiled, {
     exports,
+    setTimeout,
+    clearTimeout,
     require(name) {
-      if (name === 'expo-location') return { reverseGeocodeAsync };
-      if (name === './matchService/nearbyMatches') return {};
+      if (name === 'expo-location') return location;
+      if (name === './matchService/nearbyMatches') return { hasCoordinates: () => true };
       throw new Error(name);
     },
   });
-  return exports.getLocationName;
+  return exports;
+}
+
+function setup(reverseGeocodeAsync) {
+  return loadService({ reverseGeocodeAsync }).getLocationName;
 }
 
 const point = { latitude: 45.52, longitude: -122.68 };
+
+test('requests foreground access only when needed and allowed', async () => {
+  for (const [granted, canAskAgain, expectedPrompts] of [
+    [true, true, 0],
+    [false, true, 1],
+    [false, false, 0],
+  ]) {
+    let prompts = 0;
+    const service = loadService({
+      hasServicesEnabledAsync: async () => true,
+      getForegroundPermissionsAsync: async () => ({ granted, canAskAgain }),
+      requestForegroundPermissionsAsync: async () => {
+        prompts++;
+        return { granted: true };
+      },
+      Accuracy: { Balanced: 3 },
+      getCurrentPositionAsync: async () => ({ coords: point }),
+      reverseGeocodeAsync: async () => [{ city: 'Portland', region: 'OR' }],
+    });
+    const result = await service.requestSearchLocation(() => true);
+    assert.equal(prompts, expectedPrompts);
+    if (!granted && !canAskAgain) {
+      assert.equal(result, 'settings');
+    } else {
+      assert.equal(result.type, 'Current');
+      assert.equal(await service.getLocationName(result), 'Portland, OR');
+    }
+  }
+});
 
 test('uses the matching point and displays only city and region', async () => {
   let received;

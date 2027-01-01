@@ -246,7 +246,17 @@ function Choices<T extends string>({
   );
 }
 
-function PlayerStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+function PlayerStepper({
+  value,
+  gameType,
+  onChange,
+}: {
+  value: number;
+  gameType: string;
+  onChange: (value: number) => void;
+}) {
+  const isPlusDisabled = gameType === 'Singles' || (gameType === 'Doubles' && value >= 3);
+
   return (
     <View>
       <Text style={styles.fieldLabel}>Players needed</Text>
@@ -271,12 +281,12 @@ function PlayerStepper({ value, onChange }: { value: number; onChange: (value: n
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add one player"
-          accessibilityState={{ disabled: value >= 8 }}
-          disabled={value >= 8}
+          accessibilityState={{ disabled: isPlusDisabled }}
+          disabled={isPlusDisabled}
           onPress={() => onChange(Math.min(8, value + 1))}
           style={({ pressed }) => [
             styles.stepperButton,
-            value >= 8 && styles.stepperButtonDisabled,
+            isPlusDisabled && styles.stepperButtonDisabled,
             pressed && styles.pressed,
           ]}
         >
@@ -914,12 +924,18 @@ export function CreateMatch() {
             <Choices
               options={GAME_TYPES}
               value={form.gameType}
-              onSelect={(game) => updateForm('gameType', game)}
+              onSelect={(game) => {
+                if (game === 'Singles') {
+                  updateForm('playersNeeded', 1);
+                }
+                updateForm('gameType', game);
+              }}
             />
             <Text style={styles.formatHint}>Open Play means either singles or doubles.</Text>
             <View style={styles.divider} />
             <PlayerStepper
               value={form.playersNeeded}
+              gameType={form.gameType ?? ''}
               onChange={(value) => updateForm('playersNeeded', value)}
             />
           </SectionCard>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   ActivityIndicator,
@@ -21,6 +21,7 @@ import SelectableChip from '../../components/SelectableChip';
 import { useToast } from '../../components/ToastProvider';
 import { SPORTS, usePlayerProfile } from '../../hooks/usePlayerProfile';
 import { authService } from '../../services/authService';
+import { getLocationName, requestSearchLocation } from '../../services/onboardingLocation';
 import { userService } from '../../services/userService';
 import { SwingBadRequestError, SwingError } from '../../services/errorService';
 import Theme from '../../theme';
@@ -171,6 +172,51 @@ function ProfileForm({
   onSave: (update: { form: EditForm; ratings: RatingChanges }) => void;
 }) {
   const [form, setForm] = useState(initialForm);
+  const locationRequest = useRef(0);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
+  useEffect(
+    () => () => {
+      locationRequest.current++;
+    },
+    [],
+  );
+
+  const fillHomeCity = async () => {
+    const request = ++locationRequest.current;
+    const isActive = () => request === locationRequest.current;
+    setLocating(true);
+    setLocationError('');
+    try {
+      const result = await requestSearchLocation(isActive);
+      if (!isActive() || result === 'cancelled') return;
+      if (typeof result === 'string') {
+        if (result === 'disabled') {
+          setLocationError('Turn on Location Services or enter your city manually.');
+        } else if (result === 'denied') {
+          setLocationError(
+            'Allow location access to use this feature or enter your city manually.',
+          );
+        } else {
+          const settings = Platform.OS === 'web' ? 'your browser settings' : 'Settings for Swing';
+          setLocationError(`Allow location in ${settings} or enter your city manually.`);
+        }
+        return;
+      }
+      const location = await getLocationName(result);
+      if (!isActive()) return;
+      if (location && location.length <= 80) {
+        setForm((current) => ({ ...current, location }));
+      } else {
+        setLocationError('Couldn’t identify your city. Enter it manually.');
+      }
+    } catch {
+      if (isActive()) setLocationError('Couldn’t get your location. Try again or enter your city.');
+    } finally {
+      if (isActive()) setLocating(false);
+    }
+  };
   const selectedSports = SPORTS.filter((sport) => Boolean(form.sports?.[sport]));
   const [saved] = useState(preferences);
   const [tennis, setTennis] = useState<TennisSystem>(
@@ -237,10 +283,31 @@ function ProfileForm({
           mode="outlined"
           label="Home city or general area"
           value={form.location}
-          onChangeText={(location) => setForm((current) => ({ ...current, location }))}
+          onChangeText={(location) => {
+            // Manual edits take precedence over a pending location lookup.
+            locationRequest.current++;
+            setLocating(false);
+            setLocationError('');
+            setForm((current) => ({ ...current, location }));
+          }}
+          right={
+            <TextInput.Icon
+              icon="crosshairs-gps"
+              accessibilityLabel={locating ? 'Finding your city' : 'Use current location'}
+              forceTextInputFocus={false}
+              loading={locating}
+              disabled={saving || locating}
+              onPress={fillHomeCity}
+            />
+          }
           disabled={saving}
           maxLength={80}
         />
+        {locationError ? (
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {locationError}
+          </Text>
+        ) : null}
 
         <Text style={styles.fieldLabel}>Sports played *</Text>
         <View style={styles.chipRow}>
@@ -368,7 +435,7 @@ function ProfileForm({
           mode="contained"
           icon="content-save-outline"
           onPress={() => onSave({ form, ratings: ratings.changes })}
-          disabled={!canSave || saving}
+          disabled={!canSave || saving || locating}
           loading={saving}
           buttonColor={Theme.PRIMARY}
           style={styles.saveButton}
